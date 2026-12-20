@@ -34,6 +34,39 @@ interface CardsDao {
     @Query("SELECT COUNT(*) FROM categories")
     suspend fun getCategoryCount(): Int
 
+    /**
+     * Restores categories and cards as one transaction. If any card violates
+     * a database constraint (for example, an unknown category reference),
+     * Room rolls back the entire restore instead of leaving partial data.
+     */
+    @Transaction
+    suspend fun restoreBackupData(
+        categories: List<BackupCategory>,
+        cards: List<CardEntity>
+    ): Int {
+        val oldIdToNewId = mutableMapOf<Long, Long>()
+
+        for (backupCategory in categories) {
+            val newId = insertCategory(backupCategory.category.copy(id = 0))
+            if (backupCategory.sourceId > 0) {
+                oldIdToNewId[backupCategory.sourceId] = newId
+            }
+        }
+
+        var importedCardsCount = 0
+        for (backupCard in cards) {
+            val targetCategoryId = oldIdToNewId[backupCard.categoryId] ?: backupCard.categoryId
+            val newId = insertCardIgnore(
+                backupCard.copy(id = 0, categoryId = targetCategoryId)
+            )
+            if (newId != -1L) {
+                importedCardsCount++
+            }
+        }
+
+        return importedCardsCount
+    }
+
     // --- Cards Queries ---
     @Query("SELECT * FROM cards ORDER BY createdAt DESC")
     fun getAllCards(): Flow<List<CardEntity>>
