@@ -130,6 +130,58 @@ class CardsDaoRobolectricTest {
     }
 
     @Test
+    fun restoreBackupData_mapsOriginalCategoryIdsToNewLocalIds() = runBlocking {
+        val importedCount = dao.restoreBackupData(
+            categories = listOf(
+                BackupCategory(
+                    sourceId = 41L,
+                    category = CategoryEntity(name = "فئة مستعادة")
+                )
+            ),
+            cards = listOf(
+                CardEntity(
+                    categoryId = 41L,
+                    name = "restored-user",
+                    password = "restored-pass"
+                )
+            )
+        )
+
+        assertEquals(1, importedCount)
+        val restoredCategory = dao.getAllCategoriesList().single()
+        val restoredCard = dao.getAllCardsList().single()
+        assertEquals(restoredCategory.id, restoredCard.categoryId)
+    }
+
+    @Test
+    fun restoreBackupData_rollsBackAllWritesWhenCardCategoryIsInvalid() = runBlocking {
+        var failed = false
+        try {
+            dao.restoreBackupData(
+                categories = listOf(
+                    BackupCategory(
+                        sourceId = 41L,
+                        category = CategoryEntity(name = "يجب التراجع عنها")
+                    )
+                ),
+                cards = listOf(
+                    CardEntity(
+                        categoryId = 999L,
+                        name = "orphan-user",
+                        password = "orphan-pass"
+                    )
+                )
+            )
+        } catch (_: Exception) {
+            failed = true
+        }
+
+        assertTrue("Restore should fail for an unknown category", failed)
+        assertEquals(0, dao.getCategoryCount())
+        assertTrue(dao.getAllCardsList().isEmpty())
+    }
+
+    @Test
     fun emptyTrash_permanentlyDeletesOnlyTrashCards() = runBlocking {
         val catId = dao.insertCategory(CategoryEntity(name = "الدور الثالث"))
         val card1Id = dao.insertCard(CardEntity(categoryId = catId, name = "u1", password = "p1"))
