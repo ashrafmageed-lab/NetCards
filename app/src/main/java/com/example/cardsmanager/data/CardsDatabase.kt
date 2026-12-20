@@ -50,12 +50,7 @@ abstract class CardsDatabase : RoomDatabase() {
                 db.execSQL("INSERT INTO categories (name, colorArgb, sortOrder, createdAt) VALUES ('الدور الخامس - 5 جيجا', -2525146, 3, $now)")
                 db.execSQL("INSERT INTO categories (name, colorArgb, sortOrder, createdAt) VALUES ('الدور الخامس - 10 جيجا', -8635923, 4, $now)")
 
-                // Prepopulate initial demo hotspot cards
-                db.execSQL("INSERT INTO cards (categoryId, name, password, plan, status, createdAt) VALUES (1, 'user301', 'pass8924', '5GB', 'AVAILABLE', $now)")
-                db.execSQL("INSERT INTO cards (categoryId, name, password, plan, status, createdAt) VALUES (1, 'user302', 'pass1928', '5GB', 'AVAILABLE', $now)")
-                db.execSQL("INSERT INTO cards (categoryId, name, password, plan, status, createdAt) VALUES (2, 'user310', 'pass7291', '10GB', 'AVAILABLE', $now)")
-                db.execSQL("INSERT INTO cards (categoryId, name, password, plan, status, createdAt) VALUES (3, 'user501', 'pass4810', '5GB', 'AVAILABLE', $now)")
-                db.execSQL("INSERT INTO cards (categoryId, name, password, plan, status, createdAt) VALUES (4, 'user510', 'pass9041', '10GB', 'AVAILABLE', $now)")
+                // Keep the initial inventory empty; demo credentials must never be treated as real cards.
             }
         }
     }
