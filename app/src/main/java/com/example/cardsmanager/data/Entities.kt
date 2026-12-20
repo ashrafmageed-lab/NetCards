@@ -57,6 +57,15 @@ data class CardEntity(
     val isTrash: Boolean get() = status == CardStatus.TRASH.name
 }
 
+/**
+ * A category from a backup, retaining its original ID so restored cards can
+ * be linked to the newly generated local category ID.
+ */
+data class BackupCategory(
+    val sourceId: Long,
+    val category: CategoryEntity
+)
+
 data class CategoryWithStats(
     val category: CategoryEntity,
     val availableCount: Int,
