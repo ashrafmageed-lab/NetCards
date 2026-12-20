@@ -1,0 +1,54 @@
+version: 2.1
+
+jobs:
+  android-build-and-test:
+    machine:
+      image: android:2026.05.1
+    resource_class: medium
+    steps:
+      - checkout
+
+      - run:
+          name: Check Java and Android SDK
+          command: |
+            java -version
+            echo "ANDROID_HOME=${ANDROID_HOME:-not-set}"
+            test -n "${ANDROID_HOME:-}"
+
+      - run:
+          name: Install Android API 36 SDK
+          command: |
+            yes | sdkmanager --licenses
+            sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+
+      - run:
+          name: Install the pinned Gradle version
+          command: |
+            GRADLE_VERSION="9.3.1"
+            curl --fail --location --retry 3 \
+              "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" \
+              --output /tmp/gradle.zip
+            unzip -q /tmp/gradle.zip -d /tmp
+            echo 'export PATH="/tmp/gradle-9.3.1/bin:$PATH"' >> "$BASH_ENV"
+            /tmp/gradle-9.3.1/bin/gradle --version
+
+      - run:
+          name: Build APK and run Robolectric unit tests
+          command: |
+            gradle --no-daemon --stacktrace testDebugUnitTest assembleDebug
+
+      - store_test_results:
+          path: app/build/test-results/testDebugUnitTest
+
+      - store_artifacts:
+          path: app/build/outputs/apk/debug/app-debug.apk
+          destination: netcards-debug-apk
+
+workflows:
+  audit-branch-checks:
+    jobs:
+      - android-build-and-test:
+          filters:
+            branches:
+              only:
+                - audit-and-safety-fixes
