@@ -30,7 +30,8 @@ abstract class CardsDatabase : RoomDatabase() {
                     CardsDatabase::class.java,
                     "hotspot_cards.db"
                 )
-                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    // Never fall back to destructive migration: an absent migration must fail
+                    // safely instead of deleting the user's locally stored cards.
                     .addCallback(CardsDatabaseCallback())
                     .build()
                 INSTANCE = instance
