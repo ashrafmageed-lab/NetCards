@@ -49,9 +49,10 @@ object BackupManager {
 
     suspend fun restoreBackupJson(dao: CardsDao, jsonString: String): Result<String> {
         return try {
+            // Parse and validate the complete document before writing anything.
             val root = JSONObject(jsonString)
             val catArray = root.optJSONArray("categories") ?: JSONArray()
-            val oldIdToNewId = mutableMapOf<Long, Long>()
+            val backupCategories = mutableListOf<BackupCategory>()
 
             for (i in 0 until catArray.length()) {
                 val cObj = catArray.getJSONObject(i)
@@ -62,21 +63,16 @@ object BackupManager {
                     sortOrder = cObj.optInt("sortOrder", i),
                     createdAt = cObj.optLong("createdAt", System.currentTimeMillis())
                 )
-                val newId = dao.insertCategory(category)
-                if (oldId > 0) {
-                    oldIdToNewId[oldId] = newId
-                }
+                backupCategories += BackupCategory(oldId, category)
             }
 
             val cardArray = root.optJSONArray("cards") ?: JSONArray()
-            var importedCardsCount = 0
+            val backupCards = mutableListOf<CardEntity>()
             for (i in 0 until cardArray.length()) {
                 val cardObj = cardArray.getJSONObject(i)
                 val oldCatId = cardObj.optLong("categoryId", 0)
-                val targetCatId = oldIdToNewId[oldCatId] ?: oldCatId
-
                 val card = CardEntity(
-                    categoryId = targetCatId,
+                    categoryId = oldCatId,
                     name = cardObj.optString("name", ""),
                     password = cardObj.optString("password", ""),
                     plan = cardObj.optString("plan", ""),
@@ -85,13 +81,12 @@ object BackupManager {
                     createdAt = cardObj.optLong("createdAt", System.currentTimeMillis())
                 )
                 if (card.name.isNotEmpty() && card.password.isNotEmpty()) {
-                    val id = dao.insertCardIgnore(card)
-                    if (id != -1L) {
-                        importedCardsCount++
-                    }
+                    backupCards += card
                 }
             }
 
+            // The DAO wraps category and card inserts in one Room transaction.
+            val importedCardsCount = dao.restoreBackupData(backupCategories, backupCards)
             Result.success("تم استعادة ${catArray.length()} فئة و $importedCardsCount كارت بنجاح")
         } catch (e: Exception) {
             Result.failure(e)
