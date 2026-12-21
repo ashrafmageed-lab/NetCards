@@ -5,13 +5,14 @@ import org.json.JSONObject
 
 object BackupManager {
     suspend fun createBackupJson(dao: CardsDao, passphrase: String): String {
+        val snapshot = dao.getBackupSnapshot()
         val root = JSONObject().apply {
             put("version", 2)
             put("app", "HotspotCardsManager")
             put("exportTimestamp", System.currentTimeMillis())
         }
         val categories = JSONArray()
-        for (category in dao.getAllCategoriesList()) {
+        for (category in snapshot.categories) {
             categories.put(JSONObject().apply {
                 put("id", category.id)
                 put("name", category.name)
@@ -23,7 +24,7 @@ object BackupManager {
         root.put("categories", categories)
 
         val cards = JSONArray()
-        for (card in dao.getAllCardsList()) {
+        for (card in snapshot.cards) {
             cards.put(JSONObject().apply {
                 put("id", card.id)
                 put("categoryId", card.categoryId)
