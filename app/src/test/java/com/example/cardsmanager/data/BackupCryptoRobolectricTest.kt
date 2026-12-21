@@ -3,6 +3,7 @@ package com.example.cardsmanager.data
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -39,10 +40,12 @@ class BackupCryptoRobolectricTest {
     @Test
     fun decrypt_rejectsModifiedCiphertext() {
         val encrypted = BackupCrypto.encrypt("""{"version":2}""", "correct horse battery staple")
-        val changed = encrypted.replace(
-            """"ciphertext":"""",
-            """"ciphertext":"A"""
-        )
+        val envelope = JSONObject(encrypted)
+        val ciphertext = envelope.getString("ciphertext")
+        val changed = envelope.put(
+            "ciphertext",
+            (if (ciphertext.first() == 'A') "B" else "A") + ciphertext.drop(1)
+        ).toString()
 
         var rejected = false
         try {
