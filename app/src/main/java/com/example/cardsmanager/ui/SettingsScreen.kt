@@ -55,8 +55,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.cardsmanager.data.BackupManager
 import com.example.cardsmanager.data.CardEntity
 import com.example.cardsmanager.domain.MessageTemplate
 import com.example.cardsmanager.share.WhatsAppShareHelper
@@ -84,6 +86,11 @@ fun SettingsScreen(
     var restoreJsonText by remember { mutableStateOf("") }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
     var showSetPinDialog by remember { mutableStateOf(false) }
+    var showExportBackupDialog by remember { mutableStateOf(false) }
+    var exportPassphrase by remember { mutableStateOf("") }
+    var exportPassphraseConfirm by remember { mutableStateOf("") }
+    var restorePassphrase by remember { mutableStateOf("") }
+    var showLegacyRestoreWarning by remember { mutableStateOf(false) }
 
     LaunchedEffect(statusMsg) {
         statusMsg?.let {
@@ -422,12 +429,7 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Button(
-                                onClick = {
-                                    scope.launch {
-                                        val backupJson = viewModel.exportBackupJson()
-                                        WhatsAppShareHelper.shareViaChooser(context, backupJson, "تصدير نسخة احتياطية من الكروت")
-                                    }
-                                },
+                                onClick = { showExportBackupDialog = true },
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("export_backup_button")
@@ -490,7 +492,7 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "الصق نص النسخة الاحتياطية المصدرة سابقاً هنا:",
+                        text = "الصق محتوى النسخة الاحتياطية. النسخ المشفرة تحتاج عبارة التشفير المستخدمة عند التصدير.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedTextField(
@@ -500,15 +502,29 @@ fun SettingsScreen(
                         maxLines = 8,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    OutlinedTextField(
+                        value = restorePassphrase,
+                        onValueChange = { restorePassphrase = it },
+                        label = { Text("عبارة تشفير النسخة (للنسخ المشفرة)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
                         if (restoreJsonText.isNotBlank()) {
-                            viewModel.restoreBackupJson(restoreJsonText.trim())
-                            showRestoreDialog = false
-                            restoreJsonText = ""
+                            if (BackupManager.isEncryptedBackup(restoreJsonText.trim())) {
+                                viewModel.restoreBackupJson(restoreJsonText.trim(), restorePassphrase)
+                                showRestoreDialog = false
+                                restoreJsonText = ""
+                                restorePassphrase = ""
+                            } else {
+                                showLegacyRestoreWarning = true
+                            }
                         }
                     },
                     enabled = restoreJsonText.isNotBlank()
