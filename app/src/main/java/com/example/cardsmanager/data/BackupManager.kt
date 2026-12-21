@@ -4,33 +4,28 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object BackupManager {
-
-    suspend fun createBackupJson(dao: CardsDao): String {
-        val root = JSONObject()
-        root.put("version", 2)
-        root.put("app", "HotspotCardsManager")
-        root.put("exportTimestamp", System.currentTimeMillis())
-
-        // Categories
-        val categories = dao.getAllCategoriesList()
-        val catArray = JSONArray()
-        for (c in categories) {
-            val cObj = JSONObject().apply {
-                put("id", c.id)
-                put("name", c.name)
-                put("colorArgb", c.colorArgb)
-                put("sortOrder", c.sortOrder)
-                put("createdAt", c.createdAt)
-            }
-            catArray.put(cObj)
+    suspend fun createBackupJson(dao: CardsDao, passphrase: String): String {
+        val snapshot = dao.getBackupSnapshot()
+        val root = JSONObject().apply {
+            put("version", 2)
+            put("app", "HotspotCardsManager")
+            put("exportTimestamp", System.currentTimeMillis())
         }
-        root.put("categories", catArray)
+        val categories = JSONArray()
+        for (category in snapshot.categories) {
+            categories.put(JSONObject().apply {
+                put("id", category.id)
+                put("name", category.name)
+                put("colorArgb", category.colorArgb)
+                put("sortOrder", category.sortOrder)
+                put("createdAt", category.createdAt)
+            })
+        }
+        root.put("categories", categories)
 
-        // Cards
-        val cards = dao.getAllCardsList()
-        val cardArray = JSONArray()
-        for (card in cards) {
-            val cardObj = JSONObject().apply {
+        val cards = JSONArray()
+        for (card in snapshot.cards) {
+            cards.put(JSONObject().apply {
                 put("id", card.id)
                 put("categoryId", card.categoryId)
                 put("name", card.name)
@@ -39,62 +34,75 @@ object BackupManager {
                 put("status", card.status)
                 put("issuedAt", card.issuedAt ?: JSONObject.NULL)
                 put("createdAt", card.createdAt)
-            }
-            cardArray.put(cardObj)
+            })
         }
-        root.put("cards", cardArray)
-
-        return root.toString(2)
+        root.put("cards", cards)
+        return BackupCrypto.encrypt(root.toString(2), passphrase)
     }
 
-    suspend fun restoreBackupJson(dao: CardsDao, jsonString: String): Result<String> {
-        return try {
-            val root = JSONObject(jsonString)
-            val catArray = root.optJSONArray("categories") ?: JSONArray()
-            val oldIdToNewId = mutableMapOf<Long, Long>()
+    fun isEncryptedBackup(jsonString: String): Boolean = BackupCrypto.isEncryptedBackup(jsonString)
 
-            for (i in 0 until catArray.length()) {
-                val cObj = catArray.getJSONObject(i)
-                val oldId = cObj.optLong("id", 0)
-                val category = CategoryEntity(
-                    name = cObj.optString("name", "فئة"),
-                    colorArgb = cObj.optInt("colorArgb", 0xFF2563EB.toInt()),
-                    sortOrder = cObj.optInt("sortOrder", i),
-                    createdAt = cObj.optLong("createdAt", System.currentTimeMillis())
-                )
-                val newId = dao.insertCategory(category)
-                if (oldId > 0) {
-                    oldIdToNewId[oldId] = newId
-                }
+    suspend fun restoreBackupJson(
+        dao: CardsDao,
+        jsonString: String,
+        passphrase: String = "",
+        allowLegacyPlaintext: Boolean = false
+    ): Result<String> = try {
+        val sourceJson = if (BackupCrypto.isEncryptedBackup(jsonString)) {
+            BackupCrypto.decrypt(jsonString, passphrase)
+        } else {
+            if (!allowLegacyPlaintext) {
+                throw SecurityException("هذه نسخة قديمة غير مشفرة. يلزم تأكيد الاستعادة بعد قراءة التحذير الأمني.")
             }
-
-            val cardArray = root.optJSONArray("cards") ?: JSONArray()
-            var importedCardsCount = 0
-            for (i in 0 until cardArray.length()) {
-                val cardObj = cardArray.getJSONObject(i)
-                val oldCatId = cardObj.optLong("categoryId", 0)
-                val targetCatId = oldIdToNewId[oldCatId] ?: oldCatId
-
-                val card = CardEntity(
-                    categoryId = targetCatId,
-                    name = cardObj.optString("name", ""),
-                    password = cardObj.optString("password", ""),
-                    plan = cardObj.optString("plan", ""),
-                    status = cardObj.optString("status", CardStatus.AVAILABLE.name),
-                    issuedAt = if (cardObj.isNull("issuedAt")) null else cardObj.optLong("issuedAt"),
-                    createdAt = cardObj.optLong("createdAt", System.currentTimeMillis())
-                )
-                if (card.name.isNotEmpty() && card.password.isNotEmpty()) {
-                    val id = dao.insertCardIgnore(card)
-                    if (id != -1L) {
-                        importedCardsCount++
-                    }
-                }
-            }
-
-            Result.success("تم استعادة ${catArray.length()} فئة و $importedCardsCount كارت بنجاح")
-        } catch (e: Exception) {
-            Result.failure(e)
+            jsonString
         }
+
+        val root = JSONObject(sourceJson)
+        require(root.optString("app") == "HotspotCardsManager" && root.optInt("version") == 2) {
+            "ملف النسخة الاحتياطية غير صالح أو غير مدعوم"
+        }
+        val categoryArray = root.getJSONArray("categories")
+        val cardArray = root.getJSONArray("cards")
+
+        val categories = mutableListOf<BackupCategoryImport>()
+        for (i in 0 until categoryArray.length()) {
+            val item = categoryArray.getJSONObject(i)
+            categories += BackupCategoryImport(
+                oldId = item.getLong("id"),
+                category = CategoryEntity(
+                    name = item.getString("name"),
+                    colorArgb = item.optInt("colorArgb", 0xFF2563EB.toInt()),
+                    sortOrder = item.optInt("sortOrder", i),
+                    createdAt = item.optLong("createdAt", System.currentTimeMillis())
+                )
+            )
+        }
+
+        val cards = mutableListOf<BackupCardImport>()
+        for (i in 0 until cardArray.length()) {
+            val item = cardArray.getJSONObject(i)
+            val name = item.optString("name", "")
+            val password = item.optString("password", "")
+            if (name.isNotEmpty() && password.isNotEmpty()) {
+                val oldCategoryId = item.getLong("categoryId")
+                cards += BackupCardImport(
+                    oldCategoryId = oldCategoryId,
+                    card = CardEntity(
+                        categoryId = oldCategoryId,
+                        name = name,
+                        password = password,
+                        plan = item.optString("plan", ""),
+                        status = item.optString("status", CardStatus.AVAILABLE.name),
+                        issuedAt = if (item.isNull("issuedAt")) null else item.optLong("issuedAt"),
+                        createdAt = item.optLong("createdAt", System.currentTimeMillis())
+                    )
+                )
+            }
+        }
+
+        val importedCards = dao.restoreBackupData(categories, cards)
+        Result.success("تمت استعادة ${categories.size} فئة و $importedCards كارت بنجاح")
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 }

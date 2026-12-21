@@ -147,4 +147,55 @@ class CardsDaoRobolectricTest {
         assertEquals(1, remaining.size)
         assertEquals("u2", remaining[0].name)
     }
+
+    @Test
+    fun restoreBackupData_remapsCategoryIdsAndImportsCards() = runBlocking {
+        val imported = dao.restoreBackupData(
+            categories = listOf(
+                BackupCategoryImport(40L, CategoryEntity(name = "Imported category"))
+            ),
+            cards = listOf(
+                BackupCardImport(
+                    40L,
+                    CardEntity(categoryId = 40L, name = "backup-user", password = "backup-pass")
+                )
+            )
+        )
+
+        assertEquals(1, imported)
+        val categories = dao.getAllCategoriesList()
+        assertEquals(1, categories.size)
+        val cards = dao.getAllCardsList()
+        assertEquals(1, cards.size)
+        assertEquals(categories.single().id, cards.single().categoryId)
+    }
+
+    @Test
+    fun restoreBackupData_rollsBackAllChangesWhenCategoryReferenceIsInvalid() = runBlocking {
+        var failed = false
+        try {
+            dao.restoreBackupData(
+                categories = listOf(
+                    BackupCategoryImport(40L, CategoryEntity(name = "Should roll back"))
+                ),
+                cards = listOf(
+                    BackupCardImport(
+                        40L,
+                        CardEntity(categoryId = 40L, name = "valid-first", password = "pass1")
+                    ),
+                    BackupCardImport(
+                        99L,
+                        CardEntity(categoryId = 99L, name = "invalid-second", password = "pass2")
+                    )
+                )
+            )
+        } catch (_: IllegalArgumentException) {
+            failed = true
+        }
+
+        assertTrue(failed)
+        assertTrue(dao.getAllCategoriesList().isEmpty())
+        assertTrue(dao.getAllCardsList().isEmpty())
+    }
+
 }
