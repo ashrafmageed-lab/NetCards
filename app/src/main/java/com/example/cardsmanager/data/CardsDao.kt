@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 
 data class BackupCategoryImport(val oldId: Long, val category: CategoryEntity)
 data class BackupCardImport(val oldCategoryId: Long, val card: CardEntity)
+data class BackupSnapshot(val categories: List<CategoryEntity>, val cards: List<CardEntity>)
 
 @Dao
 interface CardsDao {
@@ -92,6 +93,10 @@ interface CardsDao {
         }
         return result
     }
+
+    @Transaction
+    suspend fun getBackupSnapshot(): BackupSnapshot =
+        BackupSnapshot(getAllCategoriesList(), getAllCardsList())
 
     @Transaction
     suspend fun restoreBackupData(categories: List<BackupCategoryImport>, cards: List<BackupCardImport>): Int {
