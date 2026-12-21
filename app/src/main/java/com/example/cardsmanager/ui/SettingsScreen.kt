@@ -543,7 +543,7 @@ fun SettingsScreen(
 
     if (showLegacyRestoreWarning) {
         AlertDialog(
-            onDismissRequest = { showLegacyRestoreWarning = false },
+            onDismissRequest = { showLegacyRestoreWarning = false; showRestoreDialog = true },
             title = { Text("تحذير أمني: نسخة قديمة غير مشفرة") },
             text = {
                 Text("هذه النسخة تحتوي بيانات الكروت كنص واضح. لا تستعدها إلا إذا كنت تثق بمصدرها وتفهم أن ملفها غير مشفر. بعد الاستعادة، صدّر نسخة جديدة مشفرة.")
@@ -558,7 +558,7 @@ fun SettingsScreen(
                 }) { Text("أوافق واستعد النسخة القديمة") }
             },
             dismissButton = {
-                TextButton(onClick = { showLegacyRestoreWarning = false }) { Text(Strings.BTN_CANCEL) }
+                TextButton(onClick = { showLegacyRestoreWarning = false; showRestoreDialog = true }) { Text(Strings.BTN_CANCEL) }
             }
         )
     }
@@ -566,7 +566,7 @@ fun SettingsScreen(
     // Restore Backup JSON Dialog
     if (showRestoreDialog) {
         AlertDialog(
-            onDismissRequest = { showRestoreDialog = false },
+            onDismissRequest = { showRestoreDialog = false; restorePassphrase = "" },
             title = {
                 Text(
                     text = "استعادة نسخة احتياطية (JSON)",
@@ -607,6 +607,7 @@ fun SettingsScreen(
                                 restoreJsonText = ""
                                 restorePassphrase = ""
                             } else {
+                                showRestoreDialog = false
                                 showLegacyRestoreWarning = true
                             }
                         }
