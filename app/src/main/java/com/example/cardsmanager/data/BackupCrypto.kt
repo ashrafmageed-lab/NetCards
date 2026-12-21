@@ -85,12 +85,18 @@ object BackupCrypto {
     }
 
     private fun deriveKey(passphrase: String, salt: ByteArray, iterations: Int): SecretKeySpec {
-        val spec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, KEY_BITS)
+        val passwordChars = passphrase.toCharArray()
+        val spec = PBEKeySpec(passwordChars, salt, iterations, KEY_BITS)
         return try {
-            val bytes = SecretKeyFactory.getInstance(KDF).generateSecret(spec).encoded
-            SecretKeySpec(bytes, "AES")
+            val keyBytes = SecretKeyFactory.getInstance(KDF).generateSecret(spec).encoded
+            try {
+                SecretKeySpec(keyBytes, "AES")
+            } finally {
+                keyBytes.fill(0)
+            }
         } finally {
             spec.clearPassword()
+            passwordChars.fill('\\u0000')
         }
     }
 
