@@ -525,8 +525,12 @@ fun SettingsScreen(
                         exportPassphrase = ""
                         exportPassphraseConfirm = ""
                         scope.launch {
-                            val backupJson = viewModel.exportBackupJson(secret)
-                            WhatsAppShareHelper.shareViaChooser(context, backupJson, "تصدير نسخة احتياطية مشفرة من الكروت")
+                            try {
+                                val backupJson = viewModel.exportBackupJson(secret)
+                                WhatsAppShareHelper.shareViaChooser(context, backupJson, "تصدير نسخة احتياطية مشفرة من الكروت")
+                            } catch (error: Exception) {
+                                snackbarHostState.showSnackbar("فشل إنشاء النسخة الاحتياطية: ${error.message ?: "خطأ غير معروف"}")
+                            }
                         }
                     }
                 ) { Text("تصدير نسخة مشفرة") }
@@ -566,7 +570,7 @@ fun SettingsScreen(
     // Restore Backup JSON Dialog
     if (showRestoreDialog) {
         AlertDialog(
-            onDismissRequest = { showRestoreDialog = false; restorePassphrase = "" },
+            onDismissRequest = { showRestoreDialog = false; restorePassphrase = ""; restoreJsonText = "" },
             title = {
                 Text(
                     text = "استعادة نسخة احتياطية (JSON)",
