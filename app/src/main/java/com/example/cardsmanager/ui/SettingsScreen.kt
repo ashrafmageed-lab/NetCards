@@ -479,6 +479,90 @@ fun SettingsScreen(
         )
     }
 
+    if (showExportBackupDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showExportBackupDialog = false
+                exportPassphrase = ""
+                exportPassphraseConfirm = ""
+            },
+            title = { Text("تشفير النسخة الاحتياطية") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("اختر عبارة تشفير لا تقل عن 12 حرفًا. لن يحتفظ التطبيق بها؛ احتفظ بها في مكان آمن لأن استعادة النسخة بدونها غير ممكنة.")
+                    OutlinedTextField(
+                        value = exportPassphrase,
+                        onValueChange = { exportPassphrase = it },
+                        label = { Text("عبارة التشفير") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = exportPassphraseConfirm,
+                        onValueChange = { exportPassphraseConfirm = it },
+                        label = { Text("تأكيد عبارة التشفير") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (exportPassphrase.isNotEmpty() && exportPassphrase.length < 12) {
+                        Text("عبارة التشفير قصيرة؛ الحد الأدنى 12 حرفًا.", color = MaterialTheme.colorScheme.error)
+                    }
+                    if (exportPassphraseConfirm.isNotEmpty() && exportPassphrase != exportPassphraseConfirm) {
+                        Text("عبارتا التشفير غير متطابقتين.", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = exportPassphrase.length >= 12 && exportPassphrase == exportPassphraseConfirm,
+                    onClick = {
+                        val secret = exportPassphrase
+                        showExportBackupDialog = false
+                        exportPassphrase = ""
+                        exportPassphraseConfirm = ""
+                        scope.launch {
+                            val backupJson = viewModel.exportBackupJson(secret)
+                            WhatsAppShareHelper.shareViaChooser(context, backupJson, "تصدير نسخة احتياطية مشفرة من الكروت")
+                        }
+                    }
+                ) { Text("تصدير نسخة مشفرة") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showExportBackupDialog = false
+                    exportPassphrase = ""
+                    exportPassphraseConfirm = ""
+                }) { Text(Strings.BTN_CANCEL) }
+            }
+        )
+    }
+
+    if (showLegacyRestoreWarning) {
+        AlertDialog(
+            onDismissRequest = { showLegacyRestoreWarning = false },
+            title = { Text("تحذير أمني: نسخة قديمة غير مشفرة") },
+            text = {
+                Text("هذه النسخة تحتوي بيانات الكروت كنص واضح. لا تستعدها إلا إذا كنت تثق بمصدرها وتفهم أن ملفها غير مشفر. بعد الاستعادة، صدّر نسخة جديدة مشفرة.")
+            },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.restoreBackupJson(restoreJsonText.trim(), allowLegacyPlaintext = true)
+                    showLegacyRestoreWarning = false
+                    showRestoreDialog = false
+                    restoreJsonText = ""
+                    restorePassphrase = ""
+                }) { Text("أوافق واستعد النسخة القديمة") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLegacyRestoreWarning = false }) { Text(Strings.BTN_CANCEL) }
+            }
+        )
+    }
+
     // Restore Backup JSON Dialog
     if (showRestoreDialog) {
         AlertDialog(
