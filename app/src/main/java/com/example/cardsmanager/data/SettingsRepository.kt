@@ -2,8 +2,8 @@ package com.example.cardsmanager.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.example.cardsmanager.domain.MessageTemplate
 import android.util.Base64
+import com.example.cardsmanager.domain.MessageTemplate
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
@@ -33,7 +33,8 @@ class SettingsRepository(context: Context) {
     }
 
     private val _messageTemplate = MutableStateFlow(
-        prefs.getString(KEY_MESSAGE_TEMPLATE, MessageTemplate.DEFAULT_TEMPLATE) ?: MessageTemplate.DEFAULT_TEMPLATE
+        prefs.getString(KEY_MESSAGE_TEMPLATE, MessageTemplate.DEFAULT_TEMPLATE)
+            ?: MessageTemplate.DEFAULT_TEMPLATE
     )
     val messageTemplate: StateFlow<String> = _messageTemplate.asStateFlow()
 
@@ -98,27 +99,19 @@ class SettingsRepository(context: Context) {
         }
 
         return try {
-            val parts = saved.split('
-    fun hasPin(): Boolean {
-        return (prefs.getString(KEY_SAVED_PIN, "") ?: "").isNotEmpty()
-    }
-
-    fun setPinLockEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_PIN_LOCK_ENABLED, enabled).apply()
-        _pinLockEnabled.value = enabled
-    }
-
-    fun setHapticsEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_HAPTICS_ENABLED, enabled).apply()
-        _hapticsEnabled.value = enabled
-    }
-}
-)
-            if (parts.size != 4 || parts[0] != PIN_HASH_PREFIX.removeSuffix("$")) return false
+            val parts = saved.split('$')
+            if (parts.size != 4 || parts[0] != PIN_HASH_PREFIX.removeSuffix("$")) {
+                return false
+            }
             val iterations = parts[1].toInt()
-            if (iterations < MIN_PIN_ITERATIONS || iterations > MAX_PIN_ITERATIONS) return false
+            if (iterations !in MIN_PIN_ITERATIONS..MAX_PIN_ITERATIONS) return false
+
             val salt = Base64.decode(parts[2], Base64.NO_WRAP)
             val expected = Base64.decode(parts[3], Base64.NO_WRAP)
+            if (salt.size != PIN_SALT_BYTES || expected.size * 8 != PIN_HASH_BITS) {
+                return false
+            }
+
             val actual = derivePinHash(input, salt, iterations)
             MessageDigest.isEqual(expected, actual)
         } catch (_: Exception) {
