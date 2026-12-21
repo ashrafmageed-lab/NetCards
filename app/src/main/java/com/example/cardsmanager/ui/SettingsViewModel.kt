@@ -70,13 +70,17 @@ class SettingsViewModel @Inject constructor(
         _statusMessage.value = null
     }
 
-    suspend fun exportBackupJson(): String {
-        return BackupManager.createBackupJson(dao)
+    suspend fun exportBackupJson(passphrase: String): String {
+        return BackupManager.createBackupJson(dao, passphrase)
     }
 
-    fun restoreBackupJson(jsonString: String) {
+    fun restoreBackupJson(
+        jsonString: String,
+        passphrase: String = "",
+        allowLegacyPlaintext: Boolean = false
+    ) {
         viewModelScope.launch {
-            val result = BackupManager.restoreBackupJson(dao, jsonString)
+            val result = BackupManager.restoreBackupJson(dao, jsonString, passphrase, allowLegacyPlaintext)
             if (result.isSuccess) {
                 _statusMessage.value = result.getOrNull() ?: "تمت استعادة البيانات بنجاح"
             } else {
