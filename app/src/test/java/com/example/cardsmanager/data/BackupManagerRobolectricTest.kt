@@ -239,6 +239,92 @@ class BackupManagerRobolectricTest {
     }
 
     @Test
+    fun categoryStableId_isProtectedByUniqueIndex() = runBlocking {
+        val stableId = UUID.randomUUID().toString()
+        dao.insertCategory(CategoryEntity(name = "first", stableId = stableId))
+        var failed = false
+        try {
+            dao.insertCategory(CategoryEntity(name = "second", stableId = stableId))
+        } catch (_: Exception) {
+            failed = true
+        }
+        assertTrue(failed)
+        assertEquals(1, dao.getAllCategoriesList().size)
+    }
+
+    @Test
+    fun legacyV2_importFailureRollsBackCategoriesAndReceiptTogether() = runBlocking {
+        val legacy = JSONObject().apply {
+            put("app", "HotspotCardsManager")
+            put("version", 2)
+            put("exportTimestamp", 1000L)
+            put("categories", JSONArray().put(JSONObject().apply {
+                put("id", 10L)
+                put("name", "Legacy rollback")
+                put("colorArgb", 1)
+                put("sortOrder", 0)
+                put("createdAt", 100L)
+            }))
+            put("cards", JSONArray().put(JSONObject().apply {
+                put("id", 20L)
+                put("categoryId", 10L)
+                put("name", "force-failure")
+                put("password", "legacy-secret")
+                put("plan", "5GB")
+                put("status", "AVAILABLE")
+                put("issuedAt", JSONObject.NULL)
+                put("createdAt", 200L)
+            }))
+        }.toString()
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER fail_legacy_import BEFORE INSERT ON cards " +
+                "WHEN NEW.name = 'force-failure' BEGIN SELECT RAISE(ABORT, 'injected legacy failure'); END"
+        )
+        val fingerprint = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(legacy.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+        val result = BackupManager.restoreBackupJson(dao, legacy, allowLegacyPlaintext = true)
+
+        assertTrue(result.isFailure)
+        assertTrue(dao.getAllCategoriesList().isEmpty())
+        assertTrue(dao.getAllCardsList().isEmpty())
+        assertEquals(0, dao.getBackupImportReceiptCount(fingerprint))
+    }
+
+    @Test
+    fun restoreV3_rejectsDanglingCategoryStableIdBeforeWritingAnything() = runBlocking {
+        val categoryUuid = UUID.randomUUID().toString()
+        val payload = JSONObject().apply {
+            put("app", "HotspotCardsManager")
+            put("backupVersion", 3)
+            put("exportTimestamp", 300L)
+            put("categories", JSONArray().put(JSONObject().apply {
+                put("stableId", categoryUuid)
+                put("name", "5GB")
+                put("colorArgb", 1)
+                put("sortOrder", 0)
+                put("createdAt", 100L)
+            }))
+            put("cards", JSONArray().put(JSONObject().apply {
+                put("stableId", UUID.randomUUID().toString())
+                put("categoryStableId", UUID.randomUUID().toString())
+                put("name", "user-1")
+                put("password", "secret")
+                put("plan", "")
+                put("status", "AVAILABLE")
+                put("issuedAt", JSONObject.NULL)
+                put("createdAt", 200L)
+            }))
+        }
+        val encrypted = BackupCrypto.encrypt(payload.toString(), "correct horse battery staple")
+        val result = BackupManager.restoreBackupJson(dao, encrypted, "correct horse battery staple")
+        assertTrue(result.isFailure)
+        assertTrue(dao.getAllCategoriesList().isEmpty())
+        assertTrue(dao.getAllCardsList().isEmpty())
+    }
+
+    @Test
     fun malformedEncryptedEnvelope_isNotTreatedAsLegacyPlaintext() = runBlocking {
         val malformed = """{"format":"netcards-encrypted-backup","version":99,"app":"HotspotCardsManager"}"""
         val result = BackupManager.restoreBackupJson(dao, malformed, allowLegacyPlaintext = true)
