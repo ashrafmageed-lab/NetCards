@@ -235,20 +235,14 @@ abstract class CardsDatabase : RoomDatabase() {
                 )
                 val cleanupKey = "room_v3_plaintext_cleanup_complete:$databaseName"
                 if (!preferences.getBoolean(cleanupKey, false)) {
-                    val cardCount = db.query("SELECT COUNT(*) FROM cards").use { cursor ->
-                        check(cursor.moveToFirst())
-                        cursor.getLong(0)
-                    }
-                    if (cardCount > 0) {
-                        // The migration committed before onOpen. Truncate old WAL frames,
-                        // then rewrite the database once so freed legacy pages are not retained.
-                        db.query("PRAGMA wal_checkpoint(TRUNCATE)").use { cursor ->
-                            check(cursor.moveToFirst() && cursor.getInt(0) == 0) {
-                                "Could not safely checkpoint the database after password migration"
-                            }
+                    // Run even when the live card count is zero: deleted legacy rows may
+                    // still exist in free pages or old WAL frames.
+                    db.query("PRAGMA wal_checkpoint(TRUNCATE)").use { cursor ->
+                        check(cursor.moveToFirst() && cursor.getInt(0) == 0) {
+                            "Could not safely checkpoint the database after password migration"
                         }
-                        db.execSQL("VACUUM")
                     }
+                    db.execSQL("VACUUM")
                     preferences.edit().putBoolean(cleanupKey, true).commit()
                 }
             }
