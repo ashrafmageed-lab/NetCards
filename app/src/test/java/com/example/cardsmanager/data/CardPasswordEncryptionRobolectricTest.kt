@@ -229,6 +229,26 @@ class CardPasswordEncryptionRobolectricTest {
         }
     }
 
+    @Test
+    fun ciphertextCannotBeOpenedWithAnotherKeystoreKey() {
+        val keyA = SecretKeySpec(ByteArray(32) { index -> (index + 1).toByte() }, "AES")
+        val keyB = SecretKeySpec(ByteArray(32) { index -> (index + 33).toByte() }, "AES")
+        val stableId = UUID.randomUUID().toString()
+        CardPasswordCrypto.setKeyProviderForTests { keyA }
+        val encrypted = CardPasswordCrypto.encrypt("key-bound-secret", stableId)
+
+        CardPasswordCrypto.setKeyProviderForTests { keyB }
+        var rejected = false
+        try {
+            CardPasswordCrypto.decrypt(encrypted)
+        } catch (_: SecurityException) {
+            rejected = true
+        } finally {
+            TestCardPasswordKeys.reset()
+        }
+        assertTrue(rejected)
+    }
+
     private fun createV2Database(context: Context, name: String): java.io.File {
         val file = context.getDatabasePath(name)
         file.parentFile?.mkdirs()
