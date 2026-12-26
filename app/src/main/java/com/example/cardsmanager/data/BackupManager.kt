@@ -2,6 +2,7 @@ package com.example.cardsmanager.data
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.math.BigDecimal
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -10,6 +11,7 @@ object BackupManager {
     private const val PAYLOAD_VERSION = 3
     private const val LEGACY_VERSION = 2
     private const val MAX_PAYLOAD_BYTES = 10 * 1024 * 1024
+    private const val MAX_ENVELOPE_BYTES = 14 * 1024 * 1024
     private const val MAX_CATEGORIES = 5_000
     private const val MAX_CARDS = 100_000
     private const val ENCRYPTED_FORMAT = "netcards-encrypted-backup"
@@ -76,7 +78,7 @@ object BackupManager {
 
     private fun looksLikeEncryptedEnvelope(jsonString: String): Boolean = try {
         val root = JSONObject(jsonString)
-        root.has("format") || root.optString("format") == ENCRYPTED_FORMAT
+        root.has("format") || root.has("kdf") || root.has("cipher") || root.has("salt") || root.has("nonce") || root.has("ciphertext") || root.optString("format") == ENCRYPTED_FORMAT
     } catch (_: Exception) {
         false
     }
@@ -87,7 +89,7 @@ object BackupManager {
         passphrase: String = "",
         allowLegacyPlaintext: Boolean = false
     ): Result<String> = try {
-        require(jsonString.toByteArray(Charsets.UTF_8).size <= MAX_PAYLOAD_BYTES) {
+        require(jsonString.toByteArray(Charsets.UTF_8).size <= MAX_ENVELOPE_BYTES) {
             "حجم ملف النسخة الاحتياطية يتجاوز الحد المسموح"
         }
         val sourceJson = when {
@@ -108,6 +110,7 @@ object BackupManager {
 
         val root = JSONObject(sourceJson)
         require(requiredString(root, "app") == APP_ID) { "ملف النسخة الاحتياطية لا يخص هذا التطبيق" }
+        requiredNonNegativeLong(root, "exportTimestamp")
         val importedCards = when {
             root.has("backupVersion") -> {
                 require(requiredInt(root, "backupVersion") == PAYLOAD_VERSION) {
@@ -266,11 +269,13 @@ object BackupManager {
 
     private fun requiredLong(root: JSONObject, key: String): Long {
         val number = requiredNumber(root, key)
-        val value = number.toDouble()
-        require(value.isFinite() && value >= Long.MIN_VALUE.toDouble() && value <= Long.MAX_VALUE.toDouble() && value % 1.0 == 0.0) {
-            "الحقل $key يجب أن يكون عددًا صحيحًا"
+        return try {
+            BigDecimal(number.toString()).longValueExact()
+        } catch (_: ArithmeticException) {
+            throw IllegalArgumentException("الحقل " + key + " يجب أن يكون عددًا صحيحًا ضمن النطاق")
+        } catch (_: NumberFormatException) {
+            throw IllegalArgumentException("الحقل " + key + " يجب أن يكون عددًا صحيحًا")
         }
-        return number.toLong()
     }
 
     private fun requiredInt(root: JSONObject, key: String): Int {
