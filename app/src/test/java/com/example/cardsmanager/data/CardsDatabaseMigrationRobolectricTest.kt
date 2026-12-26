@@ -2,12 +2,10 @@ package com.example.cardsmanager.data
 
 import android.content.ContentValues
 import android.content.Context
-import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -18,7 +16,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.util.UUID
-import javax.crypto.spec.SecretKeySpec
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -143,7 +140,7 @@ class CardsDatabaseMigrationRobolectricTest {
         legacy.close()
 
         val migrated = Room.databaseBuilder(context, CardsDatabase::class.java, databaseName)
-            .addMigrations(CardsDatabase.MIGRATION_1_2)
+            .addMigrations(CardsDatabase.MIGRATION_1_2, CardsDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
         var failed = false
