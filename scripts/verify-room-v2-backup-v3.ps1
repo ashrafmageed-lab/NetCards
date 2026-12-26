@@ -1,7 +1,10 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidatePattern('^[0-9a-f]{40}
+    [string]$ExpectedCommitSha,
+
+    [string]$EvidenceRoot = ""
+)
 
 $ErrorActionPreference = "Stop"
 
@@ -9,6 +12,9 @@ $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 Set-Location $repoRoot
 
 $expectedBranch = "android/room-v2-backup-v3"
+if ($ExpectedCommitSha.Length -ne 40 -or $ExpectedCommitSha -match '[^0-9a-f]') {
+    throw "ExpectedCommitSha must be the exact 40-character lowercase Git commit SHA."
+}
 $expectedCommitSha = $ExpectedCommitSha
 $branch = (git branch --show-current).Trim()
 $sha = (git rev-parse HEAD).Trim()
