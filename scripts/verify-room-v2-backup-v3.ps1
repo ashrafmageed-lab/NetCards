@@ -9,12 +9,16 @@ $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 Set-Location $repoRoot
 
 $expectedBranch = "android/room-v2-backup-v3"
+$expectedCommitSha = "fefbd9ed6913ec48a5f3bffc7a660ffe1f173d13"
 $branch = (git branch --show-current).Trim()
 $sha = (git rev-parse HEAD).Trim()
 $dirty = git status --porcelain
 
 if ($branch -ne $expectedBranch) {
     throw "Wrong branch: $branch. Checkout $expectedBranch first."
+}
+if ($sha -ne $expectedCommitSha) {
+    throw "Wrong commit SHA: $sha. This verification batch is pinned to $expectedCommitSha. Checkout the exact approved commit; do not run this batch against a different source revision."
 }
 if ($dirty) {
     throw "Working tree is not clean. Commit or stash local changes before running this batch."
@@ -78,13 +82,14 @@ if ($evidenceRootFull.TrimEnd("\\").Equals($repoRootCanonical, [System.StringCom
 }
 $EvidenceRoot = $evidenceRootFull
 New-Item -ItemType Directory -Path $EvidenceRoot -Force | Out-Null
-$outDir = Join-Path $EvidenceRoot "room-v2-backup-v3-$sha-$stamp"
+$outDir = Join-Path $EvidenceRoot "room-v3-password-encryption-$sha-$stamp"
 New-Item -ItemType Directory -Path $outDir -Force | Out-Null
 
 $summary = New-Object System.Collections.Generic.List[string]
-$summary.Add("NetCards++ Room v2 / Backup v3 verification")
+$summary.Add("NetCards++ Room v3 password encryption / Backup v3 verification")
 $summary.Add("Branch: $branch")
-$summary.Add("Commit SHA: $sha")
+$summary.Add("Expected commit SHA: $expectedCommitSha")
+$summary.Add("Actual commit SHA: $sha")
 $summary.Add("Evidence root: $EvidenceRoot")
 $summary.Add("Started: $(Get-Date -Format o)")
 $summary.Add("Gradle source: $gradleSource")
@@ -117,6 +122,12 @@ function Invoke-GradleBatch {
     }
     return $result
 }
+
+$schemaTaskExit = Invoke-GradleBatch -Name "room-schema-ksp" -GradleArguments @(
+    "kspDebugKotlin",
+    "--no-daemon",
+    "--console=plain"
+)
 
 $testExit = Invoke-GradleBatch -Name "unit-and-robolectric-tests" -GradleArguments @(
     "testDebugUnitTest",
@@ -151,6 +162,7 @@ if (Test-Path $schemaDir) {
 }
 
 $summary.Add("Finished: $(Get-Date -Format o)")
+$summary.Add("KSP schema task exit: $schemaTaskExit")
 $summary.Add("Test exit: $testExit")
 $summary.Add("Build exit: $buildExit")
 $summary | Set-Content -Path (Join-Path $outDir "SUMMARY.txt") -Encoding UTF8
@@ -158,9 +170,9 @@ $summary | Set-Content -Path (Join-Path $outDir "SUMMARY.txt") -Encoding UTF8
 Write-Host ""
 Write-Host "Verification output: $outDir"
 Write-Host "Commit SHA: $sha"
-Write-Host "Test exit: $testExit | Build exit: $buildExit"
+Write-Host "KSP exit: $schemaTaskExit | Test exit: $testExit | Build exit: $buildExit"
 
-if ($testExit -ne 0 -or $buildExit -ne 0) {
+if ($schemaTaskExit -ne 0 -or $testExit -ne 0 -or $buildExit -ne 0) {
     exit 1
 }
 exit 0
