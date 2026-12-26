@@ -1,10 +1,13 @@
 package com.example.cardsmanager.ui
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.cardsmanager.data.BatchImportSummary
 import com.example.cardsmanager.data.CardEntity
 import com.example.cardsmanager.data.CardsRepository
+import com.example.cardsmanager.data.TextFiles
 import com.example.cardsmanager.data.CategoryEntity
 import com.example.cardsmanager.data.CategoryWithStats
 import com.example.cardsmanager.domain.CardTextParser
@@ -106,6 +109,13 @@ class CategoriesViewModel @Inject constructor(
                 summary.copy(duplicateSkippedCount = summary.duplicateSkippedCount + parseResult.duplicateCountInFile),
                 parseResult.invalidLines
             )
+        }
+    }
+
+    fun importBatchFromFile(context: Context, categoryId: Long, fileUri: Uri, replaceExisting: Boolean) {
+        viewModelScope.launch {
+            val rawText = TextFiles.readTextFromUri(context, fileUri)
+            importBatch(categoryId, rawText, replaceExisting)
         }
     }
 
