@@ -25,6 +25,7 @@ class CardPasswordEncryptionRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "password-encryption-migration.db"
         context.deleteDatabase(name)
+        clearCleanupMarker(context, name)
         val file = createV2Database(context, name)
         val database = Room.databaseBuilder(context, CardsDatabase::class.java, name)
             .addMigrations(CardsDatabase.MIGRATION_2_3)
@@ -301,6 +302,7 @@ class CardPasswordEncryptionRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "password-encryption-257-batch.db"
         context.deleteDatabase(name)
+        clearCleanupMarker(context, name)
         val file = context.getDatabasePath(name)
         file.parentFile?.mkdirs()
         val legacy = SQLiteDatabase.openOrCreateDatabase(file, null)
@@ -356,6 +358,41 @@ class CardPasswordEncryptionRobolectricTest {
             context.deleteDatabase(name)
             TestCardPasswordKeys.reset()
         }
+    }
+
+    @Test
+    fun freshDatabaseCreationMarksLegacyCleanupAsAlreadyComplete() {
+        TestCardPasswordKeys.install()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "fresh-database-no-legacy-cleanup.db"
+        context.deleteDatabase(name)
+        clearCleanupMarker(context, name)
+        val database = Room.databaseBuilder(context, CardsDatabase::class.java, name)
+            .addMigrations(CardsDatabase.MIGRATION_1_2, CardsDatabase.MIGRATION_2_3)
+            .addCallback(CardsDatabase.securityCallback(context, name))
+            .allowMainThreadQueries()
+            .build()
+        try {
+            database.cardsDao().getAllCardsList()
+            val cleanupKey = "room_v3_plaintext_cleanup_complete:$name"
+            assertTrue(
+                context.getSharedPreferences("netcards_db_security_state", Context.MODE_PRIVATE)
+                    .getBoolean(cleanupKey, false)
+            )
+            assertEquals(4, database.cardsDao().getAllCategoriesList().size)
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+            clearCleanupMarker(context, name)
+            TestCardPasswordKeys.reset()
+        }
+    }
+
+    private fun clearCleanupMarker(context: Context, name: String) {
+        context.getSharedPreferences("netcards_db_security_state", Context.MODE_PRIVATE)
+            .edit()
+            .remove("room_v3_plaintext_cleanup_complete:$name")
+            .commit()
     }
 
     private fun createV2Database(context: Context, name: String): java.io.File {
