@@ -12,8 +12,6 @@ import com.example.cardsmanager.data.CategoryWithStats
 import com.example.cardsmanager.data.SettingsRepository
 import com.example.cardsmanager.data.TextFiles
 import com.example.cardsmanager.domain.CardTextParser
-import com.example.cardsmanager.domain.MessageTemplate
-import com.example.cardsmanager.share.WhatsAppShareHelper
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted

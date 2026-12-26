@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FileUpload
@@ -56,8 +55,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.cardsmanager.data.CategoryEntity
 import com.example.cardsmanager.data.CategoryWithStats
-import com.example.cardsmanager.domain.MessageTemplate
-import com.example.cardsmanager.share.WhatsAppShareHelper
 import com.example.ui.theme.PrimaryBlue
 import com.example.ui.theme.SecondaryTeal
 import com.example.ui.theme.SuccessGreen
