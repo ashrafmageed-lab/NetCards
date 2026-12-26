@@ -103,7 +103,7 @@ class CardsRepository(private val dao: CardsDao) {
         replaceExisting: Boolean,
         invalidRowCount: Int = 0
     ): BatchImportSummary = withContext(Dispatchers.IO) {
-        if (replaceExisting && invalidRowCount > 0) {
+        if (replaceExisting && (invalidRowCount > 0 || parsedCards.isEmpty())) {
             return@withContext BatchImportSummary(
                 importedCount = 0,
                 duplicateSkippedCount = 0,

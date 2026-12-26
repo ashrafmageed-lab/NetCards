@@ -84,6 +84,23 @@ class CardsRepositoryImportRobolectricTest {
     }
 
     @Test
+    fun replaceImport_withEmptySourceDoesNotDeleteAvailableStock() = runBlocking {
+        val categoryId = dao.insertCategory(CategoryEntity(name = "Empty replace test"))
+        dao.insertCard(CardEntity(categoryId = categoryId, name = "keep-me", password = "keep-secret"))
+
+        val summary = repository.importCardsBatch(
+            categoryId = categoryId,
+            parsedCards = emptyList(),
+            replaceExisting = true,
+            invalidRowCount = 0
+        )
+
+        assertEquals(0, summary.importedCount)
+        assertEquals(1, dao.getAllCardsListInCategory(categoryId).size)
+        assertEquals("keep-me", dao.getAllCardsListInCategory(categoryId).single().name)
+    }
+
+    @Test
     fun nonReplaceImport_canAddValidRowsWhenSourceContainsInvalidRows() = runBlocking {
         val categoryId = dao.insertCategory(CategoryEntity(name = "Append import test"))
         dao.insertCard(CardEntity(categoryId = categoryId, name = "existing", password = "p"))
