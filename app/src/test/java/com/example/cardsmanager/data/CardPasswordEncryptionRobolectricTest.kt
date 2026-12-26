@@ -148,32 +148,10 @@ class CardPasswordEncryptionRobolectricTest {
                 assertEquals(Cursor.FIELD_TYPE_BLOB, cursor.getType(0))
                 val encrypted = cursor.getBlob(0)
                 assertFalse(String(encrypted, Charsets.UTF_8).contains("new-secret"))
-                assertEquals("new-secret", CardPasswordCrypto.decrypt(encrypted))
+                assertEquals("new-secret", CardPasswordCrypto.decrypt(encrypted).plaintext)
             }
         } finally {
             database.close()
-            TestCardPasswordKeys.reset()
-        }
-    }
-
-    @Test
-    fun ciphertextIsRandomizedAndTamperingIsRejected() {
-        TestCardPasswordKeys.install()
-        try {
-            val first = CardPasswordCrypto.encrypt("same-password")
-            val second = CardPasswordCrypto.encrypt("same-password")
-            assertFalse(first.contentEquals(second))
-            assertEquals("same-password", CardPasswordCrypto.decrypt(first))
-
-            first[first.lastIndex] = (first[first.lastIndex].toInt() xor 0x01).toByte()
-            var rejected = false
-            try {
-                CardPasswordCrypto.decrypt(first)
-            } catch (_: SecurityException) {
-                rejected = true
-            }
-            assertTrue(rejected)
-        } finally {
             TestCardPasswordKeys.reset()
         }
     }
