@@ -4,6 +4,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
+import androidx.room.Ignore
 import androidx.room.PrimaryKey
 import androidx.room.TypeConverters
 import java.util.UUID
@@ -46,15 +47,17 @@ data class CategoryEntity(
         Index(value = ["issuedAt"])
     ]
 )
+data class CardPasswordValue(val cardStableId: String, val plaintext: String)
+
 data class CardEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
     val categoryId: Long,
     @ColumnInfo(collate = ColumnInfo.NOCASE)
     val name: String,
-    @ColumnInfo(typeAffinity = ColumnInfo.BLOB)
+    @ColumnInfo(name = "password", typeAffinity = ColumnInfo.BLOB)
     @field:TypeConverters(CardPasswordConverters::class)
-    val password: String,
+    val passwordValue: CardPasswordValue,
     val plan: String = "",
     val status: String = CardStatus.AVAILABLE.name,
     val issuedAt: Long? = null,
@@ -62,9 +65,40 @@ data class CardEntity(
     @ColumnInfo(defaultValue = "''")
     val stableId: String = UUID.randomUUID().toString().lowercase()
 ) {
+    @get:Ignore
+    val password: String
+        get() {
+            check(passwordValue.cardStableId == stableId) {
+                "Card password ciphertext is bound to a different card identity"
+            }
+            return passwordValue.plaintext
+        }
+
     val isAvailable: Boolean get() = status == CardStatus.AVAILABLE.name
     val isIssued: Boolean get() = status == CardStatus.ISSUED.name
     val isTrash: Boolean get() = status == CardStatus.TRASH.name
+
+    constructor(
+        id: Long = 0,
+        categoryId: Long,
+        name: String,
+        password: String,
+        plan: String = "",
+        status: String = CardStatus.AVAILABLE.name,
+        issuedAt: Long? = null,
+        createdAt: Long = System.currentTimeMillis(),
+        stableId: String = UUID.randomUUID().toString().lowercase()
+    ) : this(
+        id = id,
+        categoryId = categoryId,
+        name = name,
+        passwordValue = CardPasswordValue(stableId, password),
+        plan = plan,
+        status = status,
+        issuedAt = issuedAt,
+        createdAt = createdAt,
+        stableId = stableId
+    )
 }
 
 data class CategoryWithStats(
