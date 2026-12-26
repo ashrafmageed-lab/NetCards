@@ -1,3 +1,8 @@
+[CmdletBinding()]
+param(
+    [string]$EvidenceRoot = ""
+)
+
 $ErrorActionPreference = "Stop"
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
@@ -58,13 +63,26 @@ if ($actualGradleVersion -ne $requiredGradleVersion) {
 }
 
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-$outDir = Join-Path $repoRoot "test-results\room-v2-backup-v3-$sha-$stamp"
+if ([string]::IsNullOrWhiteSpace($EvidenceRoot)) {
+    # Preserve standalone invocation behavior for existing users.
+    $EvidenceRoot = Join-Path $repoRoot "test-results"
+} else {
+    $repoRootFull = [System.IO.Path]::GetFullPath($repoRoot.Path).TrimEnd("\\") + "\\"
+    $evidenceRootFull = [System.IO.Path]::GetFullPath($EvidenceRoot)
+    if ($evidenceRootFull.StartsWith($repoRootFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "EvidenceRoot must be outside the Android repository. Refusing repository-local evidence path: $evidenceRootFull"
+    }
+    $EvidenceRoot = $evidenceRootFull
+}
+New-Item -ItemType Directory -Path $EvidenceRoot -Force | Out-Null
+$outDir = Join-Path $EvidenceRoot "room-v2-backup-v3-$sha-$stamp"
 New-Item -ItemType Directory -Path $outDir -Force | Out-Null
 
 $summary = New-Object System.Collections.Generic.List[string]
 $summary.Add("NetCards++ Room v2 / Backup v3 verification")
 $summary.Add("Branch: $branch")
 $summary.Add("Commit SHA: $sha")
+$summary.Add("Evidence root: $EvidenceRoot")
 $summary.Add("Started: $(Get-Date -Format o)")
 $summary.Add("Gradle source: $gradleSource")
 $summary.Add("Required Gradle version: $requiredGradleVersion")
