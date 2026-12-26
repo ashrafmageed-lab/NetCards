@@ -20,6 +20,12 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.onDispose
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,7 +86,20 @@ fun CardsApp() {
 
     val template by settingsViewModel.messageTemplate.collectAsState()
     val pinLockEnabled by settingsViewModel.pinLockEnabled.collectAsState()
-    var isAppUnlocked by rememberSaveable(pinLockEnabled) { mutableStateOf(!pinLockEnabled) }
+    var isAppUnlocked by remember(pinLockEnabled) { mutableStateOf(!pinLockEnabled) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // Never persist an unlocked flag across process recreation; relock whenever
+    // the activity leaves the foreground while PIN protection is enabled.
+    DisposableEffect(lifecycleOwner, pinLockEnabled) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (pinLockEnabled && event == Lifecycle.Event.ON_STOP) {
+                isAppUnlocked = false
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     if (pinLockEnabled && !isAppUnlocked) {
         PinLockScreen(
