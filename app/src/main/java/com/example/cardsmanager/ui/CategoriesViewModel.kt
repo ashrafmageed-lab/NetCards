@@ -1,10 +1,13 @@
 package com.example.cardsmanager.ui
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.cardsmanager.data.BatchImportSummary
 import com.example.cardsmanager.data.CardEntity
 import com.example.cardsmanager.data.CardsRepository
+import com.example.cardsmanager.data.TextFiles
 import com.example.cardsmanager.data.CategoryEntity
 import com.example.cardsmanager.data.CategoryWithStats
 import com.example.cardsmanager.domain.CardTextParser
@@ -96,15 +99,31 @@ class CategoriesViewModel @Inject constructor(
     fun importBatch(categoryId: Long, rawText: String, replaceExisting: Boolean) {
         viewModelScope.launch {
             val parseResult = CardTextParser.parse(rawText)
+            val invalidLines = parseResult.invalidLines.toMutableList()
+            if (replaceExisting && parseResult.validCards.isEmpty() && invalidLines.isEmpty()) {
+                invalidLines += CardTextParser.InvalidLine(
+                    lineNumber = 0,
+                    rawContent = "",
+                    reason = "لم يتم الاستبدال لأن الملف لا يحتوي كروتًا صالحة."
+                )
+            }
             val summary = repository.importCardsBatch(
                 categoryId = categoryId,
                 parsedCards = parseResult.validCards,
-                replaceExisting = replaceExisting
+                replaceExisting = replaceExisting,
+                invalidRowCount = invalidLines.size
             )
             _importSummary.value = Pair(
                 summary.copy(duplicateSkippedCount = summary.duplicateSkippedCount + parseResult.duplicateCountInFile),
-                parseResult.invalidLines
+                invalidLines
             )
+        }
+    }
+
+    fun importBatchFromFile(context: Context, categoryId: Long, fileUri: Uri, replaceExisting: Boolean) {
+        viewModelScope.launch {
+            val rawText = TextFiles.readTextFromUri(context, fileUri)
+            importBatch(categoryId, rawText, replaceExisting)
         }
     }
 

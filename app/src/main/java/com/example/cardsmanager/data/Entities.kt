@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import java.util.UUID
 
 enum class CardStatus {
     AVAILABLE,
@@ -13,7 +14,8 @@ enum class CardStatus {
 }
 
 @Entity(
-    tableName = "categories"
+    tableName = "categories",
+    indices = [Index(value = ["stableId"], unique = true)]
 )
 data class CategoryEntity(
     @PrimaryKey(autoGenerate = true)
@@ -21,7 +23,9 @@ data class CategoryEntity(
     val name: String,
     val colorArgb: Int = 0xFF2563EB.toInt(),
     val sortOrder: Int = 0,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "''")
+    val stableId: String = UUID.randomUUID().toString().lowercase()
 )
 
 @Entity(
@@ -35,6 +39,7 @@ data class CategoryEntity(
         )
     ],
     indices = [
+        Index(value = ["stableId"], unique = true),
         Index(value = ["categoryId", "name"], unique = true),
         Index(value = ["categoryId", "status"]),
         Index(value = ["issuedAt"])
@@ -50,7 +55,9 @@ data class CardEntity(
     val plan: String = "",
     val status: String = CardStatus.AVAILABLE.name,
     val issuedAt: Long? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "''")
+    val stableId: String = UUID.randomUUID().toString().lowercase()
 ) {
     val isAvailable: Boolean get() = status == CardStatus.AVAILABLE.name
     val isIssued: Boolean get() = status == CardStatus.ISSUED.name
@@ -66,3 +73,15 @@ data class CategoryWithStats(
     val usagePercentage: Float
         get() = if (totalCount > 0) (issuedCount.toFloat() / totalCount.toFloat()) else 0f
 }
+
+
+@Entity(
+    tableName = "backup_import_receipts",
+    indices = [Index(value = ["fingerprint"], unique = true)]
+)
+data class BackupImportReceiptEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0,
+    val fingerprint: String,
+    val importedAt: Long = System.currentTimeMillis()
+)

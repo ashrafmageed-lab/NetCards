@@ -1,5 +1,8 @@
 package com.example.cardsmanager.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -92,6 +95,19 @@ fun CategoriesScreen(
     var showAddCardDialog by remember { mutableStateOf(false) }
     var showBatchRechargeDialog by remember { mutableStateOf(false) }
     var deletingCard by remember { mutableStateOf<CardEntity?>(null) }
+    var pendingFileImportCategoryId by remember { mutableStateOf<Long?>(null) }
+    var pendingFileImportReplace by remember { mutableStateOf(false) }
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        val categoryId = pendingFileImportCategoryId
+        if (uri != null && categoryId != null) {
+            viewModel.importBatchFromFile(context, categoryId, uri, pendingFileImportReplace)
+            showBatchRechargeDialog = false
+        }
+        pendingFileImportCategoryId = null
+    }
 
     BackHandler(enabled = showTrashScreen || selectedCatId != null) {
         if (showTrashScreen) {
@@ -319,7 +335,11 @@ fun CategoriesScreen(
                 viewModel.importBatch(catId, text, replace)
                 showBatchRechargeDialog = false
             },
-            onPickFileClick = { _, _ -> },
+            onPickFileClick = { categoryId, replace ->
+                pendingFileImportCategoryId = categoryId
+                pendingFileImportReplace = replace
+                filePickerLauncher.launch(arrayOf("text/plain", "text/csv", "application/octet-stream"))
+            },
             onDismiss = { showBatchRechargeDialog = false }
         )
     }
@@ -474,6 +494,14 @@ fun CategoryDetailView(
                     )
                 }
             }
+        }
+
+        item {
+            Text(
+                text = "تصدير الكروت هنا لإدارة المخزون فقط؛ تسليم العملاء يتم عبر WhatsApp الرسمي.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         // Actions Bar: Add Card, Recharge Stock, Export, Purge

@@ -1,5 +1,7 @@
 package com.example.cardsmanager.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -59,11 +61,14 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.cardsmanager.data.BackupManager
+import com.example.cardsmanager.data.BackupDocumentIO
 import com.example.cardsmanager.data.CardEntity
 import com.example.cardsmanager.domain.MessageTemplate
 import com.example.cardsmanager.share.WhatsAppShareHelper
 import com.example.ui.theme.ErrorRed
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -91,6 +96,86 @@ fun SettingsScreen(
     var exportPassphraseConfirm by remember { mutableStateOf("") }
     var restorePassphrase by remember { mutableStateOf("") }
     var showLegacyRestoreWarning by remember { mutableStateOf(false) }
+    var pendingBackupDocument by remember { mutableStateOf<String?>(null) }
+
+    fun clearRestoreInputs() {
+        restoreJsonText = ""
+        restorePassphrase = ""
+    }
+
+    val saveBackupDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val backupJson = pendingBackupDocument
+        pendingBackupDocument = null
+        if (uri != null && backupJson != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val output = context.contentResolver.openOutputStream(uri, "w")
+                            ?: error("تعذر فتح ملف الحفظ")
+                        output.use { BackupDocumentIO.writeEncryptedBackup(it, backupJson) }
+                    }
+                }
+                snackbarHostState.showSnackbar(
+                    if (result.isSuccess) "تم حفظ النسخة الاحتياطية المشفرة بنجاح."
+                    else "فشل حفظ النسخة الاحتياطية: ${result.exceptionOrNull()?.message ?: "خطأ غير معروف"}"
+                )
+            }
+        } else if (backupJson == null) {
+            scope.launch { snackbarHostState.showSnackbar("انتهت بيانات النسخة قبل اختيار مكان الحفظ؛ أعد التصدير.") }
+        }
+    }
+
+    val openBackupDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val input = context.contentResolver.openInputStream(uri)
+                            ?: error("تعذر فتح ملف النسخة الاحتياطية")
+                        input.use { BackupDocumentIO.readEncryptedBackup(it) }
+                    }
+                }
+                result.onSuccess { content ->
+                    restoreJsonText = content
+                    showRestoreDialog = true
+                }.onFailure { error ->
+                    snackbarHostState.showSnackbar(
+                        "تعذر قراءة ملف النسخة الاحتياطية: ${error.message ?: "خطأ غير معروف"}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun beginBackupExport(saveAsDocument: Boolean) {
+        val secret = exportPassphrase
+        showExportBackupDialog = false
+        exportPassphrase = ""
+        exportPassphraseConfirm = ""
+        scope.launch {
+            try {
+                val backupJson = viewModel.exportBackupJson(secret)
+                if (saveAsDocument) {
+                    pendingBackupDocument = backupJson
+                    saveBackupDocumentLauncher.launch("NetCards-backup.json")
+                } else {
+                    WhatsAppShareHelper.shareViaChooser(
+                        context,
+                        backupJson,
+                        "تصدير نسخة احتياطية مشفرة من الكروت"
+                    )
+                }
+            } catch (error: Exception) {
+                snackbarHostState.showSnackbar(
+                    "فشل إنشاء النسخة الاحتياطية: ${error.message ?: "خطأ غير معروف"}"
+                )
+            }
+        }
+    }
 
     LaunchedEffect(statusMsg) {
         statusMsg?.let {
@@ -419,7 +504,7 @@ fun SettingsScreen(
                         }
 
                         Text(
-                            text = "احفظ نسخة احتياطية كاملة من جميع الفئات والكروت المتاحة والمُخرَجة لاسترجاعها بأي وقت.",
+                            text = "أنشئ نسخة مشفرة واحفظها على الجهاز أو اختر Google Drive من شاشة الحفظ. ويمكنك استعادتها لاحقًا من الملف نفسه.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -517,23 +602,16 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                Button(
-                    enabled = exportPassphrase.length >= 12 && exportPassphrase == exportPassphraseConfirm,
-                    onClick = {
-                        val secret = exportPassphrase
-                        showExportBackupDialog = false
-                        exportPassphrase = ""
-                        exportPassphraseConfirm = ""
-                        scope.launch {
-                            try {
-                                val backupJson = viewModel.exportBackupJson(secret)
-                                WhatsAppShareHelper.shareViaChooser(context, backupJson, "تصدير نسخة احتياطية مشفرة من الكروت")
-                            } catch (error: Exception) {
-                                snackbarHostState.showSnackbar("فشل إنشاء النسخة الاحتياطية: ${error.message ?: "خطأ غير معروف"}")
-                            }
-                        }
-                    }
-                ) { Text("تصدير نسخة مشفرة") }
+                Column(horizontalAlignment = Alignment.End) {
+                    Button(
+                        enabled = exportPassphrase.length >= 12 && exportPassphrase == exportPassphraseConfirm,
+                        onClick = { beginBackupExport(saveAsDocument = true) }
+                    ) { Text("حفظ ملف (الجهاز أو Google Drive)") }
+                    TextButton(
+                        enabled = exportPassphrase.length >= 12 && exportPassphrase == exportPassphraseConfirm,
+                        onClick = { beginBackupExport(saveAsDocument = false) }
+                    ) { Text("مشاركة النسخة") }
+                }
             },
             dismissButton = {
                 TextButton(onClick = {
@@ -557,8 +635,7 @@ fun SettingsScreen(
                     viewModel.restoreBackupJson(restoreJsonText.trim(), allowLegacyPlaintext = true)
                     showLegacyRestoreWarning = false
                     showRestoreDialog = false
-                    restoreJsonText = ""
-                    restorePassphrase = ""
+                    clearRestoreInputs()
                 }) { Text("أوافق واستعد النسخة القديمة") }
             },
             dismissButton = {
@@ -570,7 +647,7 @@ fun SettingsScreen(
     // Restore Backup JSON Dialog
     if (showRestoreDialog) {
         AlertDialog(
-            onDismissRequest = { showRestoreDialog = false; restorePassphrase = ""; restoreJsonText = "" },
+            onDismissRequest = { showRestoreDialog = false; clearRestoreInputs() },
             title = {
                 Text(
                     text = "استعادة نسخة احتياطية (JSON)",
@@ -580,9 +657,18 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "الصق محتوى النسخة الاحتياطية. النسخ المشفرة تحتاج عبارة التشفير المستخدمة عند التصدير.",
+                        text = "الصق محتوى النسخة أو اختر ملفًا من الجهاز أو Google Drive. النسخ المشفرة تحتاج عبارة التشفير المستخدمة عند التصدير.",
                         style = MaterialTheme.typography.bodySmall
                     )
+                    OutlinedButton(
+                        onClick = {
+                            showRestoreDialog = false
+                            openBackupDocumentLauncher.launch(
+                                arrayOf("application/json", "text/plain", "application/octet-stream")
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("اختيار ملف من الجهاز أو Google Drive") }
                     OutlinedTextField(
                         value = restoreJsonText,
                         onValueChange = { restoreJsonText = it },
@@ -608,8 +694,7 @@ fun SettingsScreen(
                             if (BackupManager.isEncryptedBackup(restoreJsonText.trim())) {
                                 viewModel.restoreBackupJson(restoreJsonText.trim(), restorePassphrase)
                                 showRestoreDialog = false
-                                restoreJsonText = ""
-                                restorePassphrase = ""
+                                clearRestoreInputs()
                             } else {
                                 showRestoreDialog = false
                                 showLegacyRestoreWarning = true
@@ -622,7 +707,7 @@ fun SettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showRestoreDialog = false }) {
+                TextButton(onClick = { showRestoreDialog = false; clearRestoreInputs() }) {
                     Text(Strings.BTN_CANCEL)
                 }
             }

@@ -18,10 +18,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.History
@@ -44,15 +42,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.cardsmanager.data.CardEntity
-import com.example.cardsmanager.domain.MessageTemplate
-import com.example.cardsmanager.share.WhatsAppShareHelper
 import com.example.ui.theme.PrimaryBlue
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -64,7 +59,6 @@ fun HistoryScreen(
     template: String,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val issuedCards by viewModel.issuedCardsList.collectAsState()
     val categories by viewModel.categories.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
@@ -151,25 +145,15 @@ fun HistoryScreen(
                     EmptyStateView(
                         icon = Icons.Default.History,
                         title = if (searchQuery.isNotEmpty()) "لا توجد نتائج بحث" else "لا يوجد سجل كروت مُخرَجة",
-                        description = if (searchQuery.isNotEmpty()) "جرّب البحث باسم آخر." else "عند سحب الكروت من الشاشة الرئيسية ستظهر في هذا السجل."
+                        description = if (searchQuery.isNotEmpty()) "جرّب البحث باسم آخر." else "هذا السجل للمراجعة الإدارية للكروت التي أُخرجت سابقًا من المخزون."
                     )
                 }
             } else {
                 items(issuedCards) { card ->
                     val catName = categories.find { it.id == card.categoryId }?.name ?: "فئة"
-                    val formatted = remember(card, template, catName) {
-                        MessageTemplate.formatSingleCard(template, card, catName)
-                    }
-
                     IssuedCardHistoryRow(
                         card = card,
                         categoryName = catName,
-                        onWhatsApp = {
-                            WhatsAppShareHelper.shareToWhatsApp(context, formatted)
-                        },
-                        onCopy = {
-                            WhatsAppShareHelper.copyToClipboard(context, "كارت إنترنت", formatted)
-                        },
                         onUndo = {
                             viewModel.undoDispense(card.id)
                         },
@@ -203,8 +187,6 @@ fun HistoryScreen(
 fun IssuedCardHistoryRow(
     card: CardEntity,
     categoryName: String,
-    onWhatsApp: () -> Unit,
-    onCopy: () -> Unit,
     onUndo: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
@@ -276,24 +258,8 @@ fun IssuedCardHistoryRow(
                     )
                 }
 
-                // Actions: WhatsApp, Copy, Undo, Delete
+                // Administrative actions only; customer delivery is WhatsApp-backend only.
                 Row {
-                    IconButton(onClick = onWhatsApp) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "إرسال واتساب",
-                            tint = Color(0xFF25D366),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(onClick = onCopy) {
-                        Icon(
-                            Icons.Default.ContentCopy,
-                            contentDescription = "نسخ",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
                     IconButton(onClick = onUndo) {
                         Icon(
                             Icons.AutoMirrored.Filled.Undo,

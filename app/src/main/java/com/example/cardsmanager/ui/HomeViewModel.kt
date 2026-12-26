@@ -12,8 +12,6 @@ import com.example.cardsmanager.data.CategoryWithStats
 import com.example.cardsmanager.data.SettingsRepository
 import com.example.cardsmanager.data.TextFiles
 import com.example.cardsmanager.domain.CardTextParser
-import com.example.cardsmanager.domain.MessageTemplate
-import com.example.cardsmanager.share.WhatsAppShareHelper
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -86,31 +84,13 @@ class HomeViewModel @Inject constructor(
     )
 
     fun dispenseNext(context: Context, category: CategoryEntity) {
-        viewModelScope.launch {
-            val card = repository.dispenseNextCard(category.id)
-            if (card != null) {
-                com.example.cardsmanager.share.HapticHelper.performSuccess(context)
-                _lastDispensedCard.value = Pair(card, category.name)
-            } else {
-                com.example.cardsmanager.share.HapticHelper.performWarning(context)
-                _snackbarMessage.value = Strings.NO_AVAILABLE_CARDS
-            }
-        }
+        com.example.cardsmanager.share.HapticHelper.performWarning(context)
+        _snackbarMessage.value = "لا يمكن صرف كروت العملاء من تطبيق Android. التسليم يتم عبر WhatsApp فقط."
     }
 
     fun dispenseMultiple(context: Context, category: CategoryEntity, count: Int) {
-        viewModelScope.launch {
-            val cards = repository.dispenseNextCards(category.id, count)
-            if (cards.isNotEmpty()) {
-                com.example.cardsmanager.share.HapticHelper.performSuccess(context)
-                val formatted = MessageTemplate.formatMultipleCards(cards, category.name)
-                _lastDispensedMultiple.value = Pair(cards, category.name)
-                WhatsAppShareHelper.shareToWhatsApp(context, formatted)
-            } else {
-                com.example.cardsmanager.share.HapticHelper.performWarning(context)
-                _snackbarMessage.value = Strings.NO_AVAILABLE_CARDS
-            }
-        }
+        com.example.cardsmanager.share.HapticHelper.performWarning(context)
+        _snackbarMessage.value = "لا يمكن صرف كروت العملاء من تطبيق Android. التسليم يتم عبر WhatsApp فقط."
     }
 
     fun undoDispense(context: Context, cardId: Long) {
@@ -125,14 +105,23 @@ class HomeViewModel @Inject constructor(
     fun rechargeFromText(categoryId: Long, rawText: String, replaceExisting: Boolean) {
         viewModelScope.launch {
             val parseResult = CardTextParser.parse(rawText)
+            val invalidLines = parseResult.invalidLines.toMutableList()
+            if (replaceExisting && parseResult.validCards.isEmpty() && invalidLines.isEmpty()) {
+                invalidLines += CardTextParser.InvalidLine(
+                    lineNumber = 0,
+                    rawContent = "",
+                    reason = "لم يتم الاستبدال لأن الملف لا يحتوي كروتًا صالحة."
+                )
+            }
             val summary = repository.importCardsBatch(
                 categoryId = categoryId,
                 parsedCards = parseResult.validCards,
-                replaceExisting = replaceExisting
+                replaceExisting = replaceExisting,
+                invalidRowCount = invalidLines.size
             )
             _importSummary.value = Pair(
                 summary.copy(duplicateSkippedCount = summary.duplicateSkippedCount + parseResult.duplicateCountInFile),
-                parseResult.invalidLines
+                invalidLines
             )
         }
     }
