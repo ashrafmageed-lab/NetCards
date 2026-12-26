@@ -129,7 +129,7 @@ class CardsDatabaseMigrationRobolectricTest {
         legacy.execSQL("INSERT INTO categories (id,name,colorArgb,sortOrder,createdAt) VALUES (5,'Rollback category',1,0,100)")
         legacy.execSQL("INSERT INTO cards (id,categoryId,name,password,plan,status,issuedAt,createdAt) VALUES (8,5,'rollback-user','rollback-pass','5GB','AVAILABLE',NULL,200)")
         legacy.execSQL(
-            "CREATE TRIGGER fail_stable_id_update BEFORE UPDATE OF stableId ON cards " +
+            "CREATE TRIGGER fail_stable_id_update BEFORE UPDATE ON cards " +
                 "BEGIN SELECT RAISE(ABORT, 'injected migration failure'); END"
         )
         legacy.version = 1
