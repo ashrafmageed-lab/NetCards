@@ -51,8 +51,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.cardsmanager.data.CardEntity
-import com.example.cardsmanager.domain.MessageTemplate
-import com.example.cardsmanager.share.WhatsAppShareHelper
 import com.example.ui.theme.PrimaryBlue
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -157,19 +155,9 @@ fun HistoryScreen(
             } else {
                 items(issuedCards) { card ->
                     val catName = categories.find { it.id == card.categoryId }?.name ?: "فئة"
-                    val formatted = remember(card, template, catName) {
-                        MessageTemplate.formatSingleCard(template, card, catName)
-                    }
-
                     IssuedCardHistoryRow(
                         card = card,
                         categoryName = catName,
-                        onWhatsApp = {
-                            WhatsAppShareHelper.shareToWhatsApp(context, formatted)
-                        },
-                        onCopy = {
-                            WhatsAppShareHelper.copyToClipboard(context, "كارت إنترنت", formatted)
-                        },
                         onUndo = {
                             viewModel.undoDispense(card.id)
                         },
@@ -203,8 +191,6 @@ fun HistoryScreen(
 fun IssuedCardHistoryRow(
     card: CardEntity,
     categoryName: String,
-    onWhatsApp: () -> Unit,
-    onCopy: () -> Unit,
     onUndo: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
@@ -276,24 +262,8 @@ fun IssuedCardHistoryRow(
                     )
                 }
 
-                // Actions: WhatsApp, Copy, Undo, Delete
+                // Administrative actions only; customer delivery is WhatsApp-backend only.
                 Row {
-                    IconButton(onClick = onWhatsApp) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "إرسال واتساب",
-                            tint = Color(0xFF25D366),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(onClick = onCopy) {
-                        Icon(
-                            Icons.Default.ContentCopy,
-                            contentDescription = "نسخ",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
                     IconButton(onClick = onUndo) {
                         Icon(
                             Icons.AutoMirrored.Filled.Undo,

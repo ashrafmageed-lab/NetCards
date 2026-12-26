@@ -75,14 +75,10 @@ fun HomeScreen(
     val totalAvailable by viewModel.totalAvailableCount.collectAsState()
     val totalIssued by viewModel.totalIssuedCount.collectAsState()
     val threshold by viewModel.lowStockThreshold.collectAsState()
-    val template by viewModel.messageTemplate.collectAsState()
-
-    val lastDispensed by viewModel.lastDispensedCard.collectAsState()
     val importSummary by viewModel.importSummary.collectAsState()
     val snackbarMsg by viewModel.snackbarMessage.collectAsState()
 
     var showRechargeDialog by remember { mutableStateOf(false) }
-    var multiDispenseCategory by remember { mutableStateOf<CategoryWithStats?>(null) }
     var preselectedCatId by remember { mutableStateOf<Long?>(null) }
     var pendingFileImportCategoryId by remember { mutableStateOf<Long?>(null) }
     var pendingFileImportReplace by remember { mutableStateOf(false) }
@@ -245,12 +241,6 @@ fun HomeScreen(
                     HotspotCategoryCard(
                         categoryWithStats = item,
                         threshold = threshold,
-                        onDispense = {
-                            viewModel.dispenseNext(context, item.category)
-                        },
-                        onMultiDispense = {
-                            multiDispenseCategory = item
-                        },
                         onRecharge = {
                             preselectedCatId = item.category.id
                             showRechargeDialog = true
@@ -267,49 +257,6 @@ fun HomeScreen(
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter)
-        )
-    }
-
-    // Dispense Single Card Dialog
-    if (lastDispensed != null) {
-        val (card, catName) = lastDispensed!!
-        val formatted = MessageTemplate.formatSingleCard(template, card, catName)
-
-        DispenseCardDialog(
-            card = card,
-            categoryName = catName,
-            formattedMessage = formatted,
-            onWhatsApp = {
-                WhatsAppShareHelper.shareToWhatsApp(context, formatted)
-            },
-            onShareVoucherImage = {
-                com.example.cardsmanager.share.VoucherTicketGenerator.shareVoucherImage(context, card, catName)
-            },
-            onShare = {
-                WhatsAppShareHelper.shareViaChooser(context, formatted, "مشاركة كارت إنترنت")
-            },
-            onCopy = {
-                WhatsAppShareHelper.copyToClipboard(context, "كارت إنترنت", formatted)
-            },
-            onUndo = {
-                viewModel.undoDispense(context, card.id)
-            },
-            onDismiss = {
-                viewModel.dismissDispensedCard()
-            }
-        )
-    }
-
-    // Multi-dispense Dialog
-    if (multiDispenseCategory != null) {
-        MultiDispenseDialog(
-            category = multiDispenseCategory!!.category,
-            availableCount = multiDispenseCategory!!.availableCount,
-            onDispenseMultiple = { count ->
-                viewModel.dispenseMultiple(context, multiDispenseCategory!!.category, count)
-                multiDispenseCategory = null
-            },
-            onDismiss = { multiDispenseCategory = null }
         )
     }
 
@@ -347,8 +294,6 @@ fun HomeScreen(
 fun HotspotCategoryCard(
     categoryWithStats: CategoryWithStats,
     threshold: Int,
-    onDispense: () -> Unit,
-    onMultiDispense: () -> Unit,
     onRecharge: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -430,36 +375,22 @@ fun HotspotCategoryCard(
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Button(
-                    onClick = onDispense,
-                    enabled = available > 0,
-                    modifier = Modifier
-                        .weight(1.5f)
-                        .testTag("dispense_button_${category.id}"),
-                    colors = ButtonDefaults.buttonColors(containerColor = catColor),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (available > 0) Strings.DISPENSE_CARD else "نفدت الكروت")
-                }
-
-                OutlinedButton(
-                    onClick = onMultiDispense,
-                    enabled = available > 1,
-                    shape = RoundedCornerShape(10.dp),
+                Text(
+                    text = "تسليم العملاء عبر WhatsApp فقط",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text(Strings.DISPENSE_MULTI, style = MaterialTheme.typography.labelMedium)
-                }
-
+                )
                 OutlinedButton(
                     onClick = onRecharge,
                     shape = RoundedCornerShape(10.dp)
                 ) {
                     Icon(Icons.Default.Add, contentDescription = "شحن", modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("شحن المخزون")
                 }
             }
         }

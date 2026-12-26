@@ -86,31 +86,13 @@ class HomeViewModel @Inject constructor(
     )
 
     fun dispenseNext(context: Context, category: CategoryEntity) {
-        viewModelScope.launch {
-            val card = repository.dispenseNextCard(category.id)
-            if (card != null) {
-                com.example.cardsmanager.share.HapticHelper.performSuccess(context)
-                _lastDispensedCard.value = Pair(card, category.name)
-            } else {
-                com.example.cardsmanager.share.HapticHelper.performWarning(context)
-                _snackbarMessage.value = Strings.NO_AVAILABLE_CARDS
-            }
-        }
+        com.example.cardsmanager.share.HapticHelper.performWarning(context)
+        _snackbarMessage.value = "لا يمكن صرف كروت العملاء من تطبيق Android. التسليم يتم عبر WhatsApp فقط."
     }
 
     fun dispenseMultiple(context: Context, category: CategoryEntity, count: Int) {
-        viewModelScope.launch {
-            val cards = repository.dispenseNextCards(category.id, count)
-            if (cards.isNotEmpty()) {
-                com.example.cardsmanager.share.HapticHelper.performSuccess(context)
-                val formatted = MessageTemplate.formatMultipleCards(cards, category.name)
-                _lastDispensedMultiple.value = Pair(cards, category.name)
-                WhatsAppShareHelper.shareToWhatsApp(context, formatted)
-            } else {
-                com.example.cardsmanager.share.HapticHelper.performWarning(context)
-                _snackbarMessage.value = Strings.NO_AVAILABLE_CARDS
-            }
-        }
+        com.example.cardsmanager.share.HapticHelper.performWarning(context)
+        _snackbarMessage.value = "لا يمكن صرف كروت العملاء من تطبيق Android. التسليم يتم عبر WhatsApp فقط."
     }
 
     fun undoDispense(context: Context, cardId: Long) {
