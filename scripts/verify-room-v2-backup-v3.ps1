@@ -39,7 +39,7 @@ function Invoke-GradleBatch {
 
     $logPath = Join-Path $outDir "$Name.log"
     Write-Host "Running $Name ..."
-    & ".\gradlew.bat" @GradleArguments 2>&1 | Tee-Object -FilePath $logPath
+    & ".\gradlew.bat" @GradleArguments 2>&1 | Tee-Object -FilePath $logPath | Out-Host
     $result = $LASTEXITCODE
     if ($result -eq 0) {
         $summary.Add("$Name : PASS (exit 0)")
