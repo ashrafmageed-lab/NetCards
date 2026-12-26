@@ -146,8 +146,7 @@ class CardsRepository(private val dao: CardsDao) {
     }
 
     suspend fun clearAllData() = withContext(Dispatchers.IO) {
-        dao.clearAllCards()
-        dao.clearAllCategories()
+        dao.clearAllDataAtomically()
     }
 
     // --- Trash / Soft Delete ---
