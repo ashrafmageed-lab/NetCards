@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import androidx.room.TypeConverters
 import java.util.UUID
 
 enum class CardStatus {
@@ -51,6 +52,8 @@ data class CardEntity(
     val categoryId: Long,
     @ColumnInfo(collate = ColumnInfo.NOCASE)
     val name: String,
+    @ColumnInfo(typeAffinity = ColumnInfo.BLOB)
+    @TypeConverters(CardPasswordConverters::class)
     val password: String,
     val plan: String = "",
     val status: String = CardStatus.AVAILABLE.name,
