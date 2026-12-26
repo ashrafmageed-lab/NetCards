@@ -64,18 +64,19 @@ if ($actualGradleVersion -ne $requiredGradleVersion) {
 
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
 if ([string]::IsNullOrWhiteSpace($EvidenceRoot)) {
-    # Preserve standalone invocation behavior for existing users.
-    $EvidenceRoot = Join-Path $repoRoot "test-results"
-} else {
-    $repoRootCanonical = [System.IO.Path]::GetFullPath($repoRoot.Path).TrimEnd("\\")
-    $repoRootFull = $repoRootCanonical + "\\"
-    $evidenceRootFull = [System.IO.Path]::GetFullPath($EvidenceRoot)
-    if ($evidenceRootFull.TrimEnd("\\").Equals($repoRootCanonical, [System.StringComparison]::OrdinalIgnoreCase) -or
-        $evidenceRootFull.StartsWith($repoRootFull, [System.StringComparison]::OrdinalIgnoreCase)) {
-        throw "EvidenceRoot must be outside the Android repository. Refusing repository-local evidence path: $evidenceRootFull"
+    if ([string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+        throw "LOCALAPPDATA is unavailable; provide -EvidenceRoot outside the Android repository."
     }
-    $EvidenceRoot = $evidenceRootFull
+    $EvidenceRoot = Join-Path $env:LOCALAPPDATA "NetCardsPP\\TestEvidence"
 }
+$repoRootCanonical = [System.IO.Path]::GetFullPath($repoRoot.Path).TrimEnd("\\")
+$repoRootFull = $repoRootCanonical + "\\"
+$evidenceRootFull = [System.IO.Path]::GetFullPath($EvidenceRoot)
+if ($evidenceRootFull.TrimEnd("\\").Equals($repoRootCanonical, [System.StringComparison]::OrdinalIgnoreCase) -or
+    $evidenceRootFull.StartsWith($repoRootFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "EvidenceRoot must be outside the Android repository. Refusing repository-local evidence path: $evidenceRootFull"
+}
+$EvidenceRoot = $evidenceRootFull
 New-Item -ItemType Directory -Path $EvidenceRoot -Force | Out-Null
 $outDir = Join-Path $EvidenceRoot "room-v2-backup-v3-$sha-$stamp"
 New-Item -ItemType Directory -Path $outDir -Force | Out-Null
