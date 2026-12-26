@@ -67,9 +67,11 @@ if ([string]::IsNullOrWhiteSpace($EvidenceRoot)) {
     # Preserve standalone invocation behavior for existing users.
     $EvidenceRoot = Join-Path $repoRoot "test-results"
 } else {
-    $repoRootFull = [System.IO.Path]::GetFullPath($repoRoot.Path).TrimEnd("\\") + "\\"
+    $repoRootCanonical = [System.IO.Path]::GetFullPath($repoRoot.Path).TrimEnd("\\")
+    $repoRootFull = $repoRootCanonical + "\\"
     $evidenceRootFull = [System.IO.Path]::GetFullPath($EvidenceRoot)
-    if ($evidenceRootFull.StartsWith($repoRootFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+    if ($evidenceRootFull.TrimEnd("\\").Equals($repoRootCanonical, [System.StringComparison]::OrdinalIgnoreCase) -or
+        $evidenceRootFull.StartsWith($repoRootFull, [System.StringComparison]::OrdinalIgnoreCase)) {
         throw "EvidenceRoot must be outside the Android repository. Refusing repository-local evidence path: $evidenceRootFull"
     }
     $EvidenceRoot = $evidenceRootFull
