@@ -92,6 +92,11 @@ fun SettingsScreen(
     var restorePassphrase by remember { mutableStateOf("") }
     var showLegacyRestoreWarning by remember { mutableStateOf(false) }
 
+    fun clearRestoreInputs() {
+        restoreJsonText = ""
+        restorePassphrase = ""
+    }
+
     LaunchedEffect(statusMsg) {
         statusMsg?.let {
             snackbarHostState.showSnackbar(it)
@@ -557,8 +562,7 @@ fun SettingsScreen(
                     viewModel.restoreBackupJson(restoreJsonText.trim(), allowLegacyPlaintext = true)
                     showLegacyRestoreWarning = false
                     showRestoreDialog = false
-                    restoreJsonText = ""
-                    restorePassphrase = ""
+                    clearRestoreInputs()
                 }) { Text("أوافق واستعد النسخة القديمة") }
             },
             dismissButton = {
@@ -570,7 +574,7 @@ fun SettingsScreen(
     // Restore Backup JSON Dialog
     if (showRestoreDialog) {
         AlertDialog(
-            onDismissRequest = { showRestoreDialog = false; restorePassphrase = ""; restoreJsonText = "" },
+            onDismissRequest = { showRestoreDialog = false; clearRestoreInputs() },
             title = {
                 Text(
                     text = "استعادة نسخة احتياطية (JSON)",
@@ -608,8 +612,7 @@ fun SettingsScreen(
                             if (BackupManager.isEncryptedBackup(restoreJsonText.trim())) {
                                 viewModel.restoreBackupJson(restoreJsonText.trim(), restorePassphrase)
                                 showRestoreDialog = false
-                                restoreJsonText = ""
-                                restorePassphrase = ""
+                                clearRestoreInputs()
                             } else {
                                 showRestoreDialog = false
                                 showLegacyRestoreWarning = true
@@ -622,7 +625,7 @@ fun SettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showRestoreDialog = false }) {
+                TextButton(onClick = { showRestoreDialog = false; clearRestoreInputs() }) {
                     Text(Strings.BTN_CANCEL)
                 }
             }
