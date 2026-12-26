@@ -249,6 +249,49 @@ class CardPasswordEncryptionRobolectricTest {
         assertTrue(rejected)
     }
 
+    @Test
+    fun encryptedPortableBackupRestoresAcrossDifferentInstallationKeys() = kotlinx.coroutines.runBlocking {
+        val keyA = SecretKeySpec(ByteArray(32) { index -> (index + 1).toByte() }, "AES")
+        val keyB = SecretKeySpec(ByteArray(32) { index -> (index + 65).toByte() }, "AES")
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        CardPasswordCrypto.setKeyProviderForTests { keyA }
+        val source = Room.inMemoryDatabaseBuilder(context, CardsDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val backup = try {
+            val dao = source.cardsDao()
+            val categoryId = dao.insertCategory(CategoryEntity(name = "Portable restore"))
+            dao.insertCard(
+                CardEntity(
+                    categoryId = categoryId,
+                    name = "portable-user",
+                    password = "portable-secret"
+                )
+            )
+            BackupManager.createBackupJson(dao, "correct horse battery staple")
+        } finally {
+            source.close()
+        }
+
+        CardPasswordCrypto.setKeyProviderForTests { keyB }
+        val target = Room.inMemoryDatabaseBuilder(context, CardsDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val result = BackupManager.restoreBackupJson(
+                target.cardsDao(),
+                backup,
+                "correct horse battery staple"
+            )
+            assertTrue(result.isSuccess)
+            assertEquals("portable-secret", target.cardsDao().getAllCardsList().single().password)
+        } finally {
+            target.close()
+            TestCardPasswordKeys.reset()
+        }
+    }
+
     private fun createV2Database(context: Context, name: String): java.io.File {
         val file = context.getDatabasePath(name)
         file.parentFile?.mkdirs()
