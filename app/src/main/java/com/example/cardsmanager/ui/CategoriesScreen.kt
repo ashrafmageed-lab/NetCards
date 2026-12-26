@@ -61,6 +61,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.example.cardsmanager.data.CardEntity
 import com.example.cardsmanager.data.CategoryEntity
 import com.example.cardsmanager.data.CategoryWithStats
@@ -96,6 +97,8 @@ fun CategoriesScreen(
     var showBatchRechargeDialog by remember { mutableStateOf(false) }
     var deletingCard by remember { mutableStateOf<CardEntity?>(null) }
     var pendingExport by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var showExportPinDialog by remember { mutableStateOf(false) }
+    var showPinSetupRequiredDialog by remember { mutableStateOf(false) }
     var pendingFileImportCategoryId by remember { mutableStateOf<Long?>(null) }
     var pendingFileImportReplace by remember { mutableStateOf(false) }
 
@@ -361,13 +364,57 @@ fun CategoriesScreen(
                         val export = pendingExport
                         pendingExport = null
                         if (export != null) {
-                            WhatsAppShareHelper.shareViaChooser(context, export.first, export.second)
+                            if (viewModel.hasAdminPin()) {
+                                showExportPinDialog = true
+                            } else {
+                                showPinSetupRequiredDialog = true
+                            }
                         }
                     }
                 ) { Text("متابعة إلى المشاركة") }
             },
             dismissButton = {
                 TextButton(onClick = { pendingExport = null }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    // Every credential export requires the locally configured administrator PIN.
+    if (showExportPinDialog) {
+        Dialog(onDismissRequest = { showExportPinDialog = false }) {
+            Card(
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                PinLockScreen(
+                    mode = PinMode.UNLOCK,
+                    title = "تأكيد المسؤول قبل تصدير الكروت",
+                    verifyPinAgainst = viewModel::verifyAdminPin,
+                    onPinSuccess = {
+                        showExportPinDialog = false
+                        val export = pendingExport
+                        pendingExport = null
+                        if (export != null) {
+                            WhatsAppShareHelper.shareViaChooser(context, export.first, export.second)
+                        }
+                    },
+                    onCancel = { showExportPinDialog = false }
+                )
+            }
+        }
+    }
+
+    if (showPinSetupRequiredDialog) {
+        AlertDialog(
+            onDismissRequest = { showPinSetupRequiredDialog = false },
+            title = { Text("يلزم تعيين PIN المسؤول") },
+            text = {
+                Text("لم يتم تعيين رمز PIN بعد. افتح الإعدادات، وفعّل قفل الأمان لتعيين رمز المسؤول، ثم أعد عملية التصدير.")
+            },
+            confirmButton = {
+                TextButton(onClick = { showPinSetupRequiredDialog = false }) {
+                    Text("حسنًا")
+                }
             }
         )
     }
