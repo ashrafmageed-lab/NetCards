@@ -98,6 +98,8 @@ abstract class CardsDatabase : RoomDatabase() {
          */
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
+                // Zero deleted SQLite content before dropping the legacy plaintext table.
+                db.execSQL("PRAGMA secure_delete = ON")
                 val countBefore = db.query("SELECT COUNT(*) FROM cards").use { cursor ->
                     check(cursor.moveToFirst())
                     cursor.getLong(0)
@@ -208,14 +210,45 @@ abstract class CardsDatabase : RoomDatabase() {
                     "hotspot_cards.db"
                 )
                     .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
-                    .addCallback(CardsDatabaseCallback())
+                    .addCallback(CardsDatabaseCallback(context.applicationContext))
                     .build()
                 INSTANCE = instance
                 instance
             }
         }
 
-        private class CardsDatabaseCallback : RoomDatabase.Callback() {
+        private class CardsDatabaseCallback(
+            private val context: Context
+        ) : RoomDatabase.Callback() {
+            override fun onOpen(db: SupportSQLiteDatabase) {
+                super.onOpen(db)
+                // Keep future deletes from leaving credential bytes in SQLite free pages.
+                db.execSQL("PRAGMA secure_delete = ON")
+
+                val preferences = context.getSharedPreferences(
+                    "netcards_db_security_state",
+                    Context.MODE_PRIVATE
+                )
+                val cleanupKey = "room_v3_plaintext_cleanup_complete"
+                if (!preferences.getBoolean(cleanupKey, false)) {
+                    val cardCount = db.query("SELECT COUNT(*) FROM cards").use { cursor ->
+                        check(cursor.moveToFirst())
+                        cursor.getLong(0)
+                    }
+                    if (cardCount > 0) {
+                        // The migration committed before onOpen. Truncate old WAL frames,
+                        // then rewrite the database once so freed legacy pages are not retained.
+                        db.query("PRAGMA wal_checkpoint(TRUNCATE)").use { cursor ->
+                            check(cursor.moveToFirst() && cursor.getInt(0) == 0) {
+                                "Could not safely checkpoint the database after password migration"
+                            }
+                        }
+                        db.execSQL("VACUUM")
+                    }
+                    preferences.edit().putBoolean(cleanupKey, true).commit()
+                }
+            }
+
             override fun onCreate(db: SupportSQLiteDatabase) {
                 super.onCreate(db)
                 val now = System.currentTimeMillis()
