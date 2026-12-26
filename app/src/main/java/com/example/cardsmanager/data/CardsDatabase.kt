@@ -280,6 +280,17 @@ abstract class CardsDatabase : RoomDatabase() {
 
             override fun onCreate(db: SupportSQLiteDatabase) {
                 super.onCreate(db)
+                // A brand-new database contains no legacy plaintext pages to clean.
+                // Mark it complete so onOpen does not run an unnecessary checkpoint/VACUUM.
+                val cleanupKey = "room_v3_plaintext_cleanup_complete:$databaseName"
+                val preferences = context.getSharedPreferences(
+                    "netcards_db_security_state",
+                    Context.MODE_PRIVATE
+                )
+                check(preferences.edit().putBoolean(cleanupKey, true).commit()) {
+                    "Could not record the clean state of a newly created database"
+                }
+
                 val now = System.currentTimeMillis()
 
                 // Prepopulate 4 default hotspot categories atomically in the DB creation transaction.
