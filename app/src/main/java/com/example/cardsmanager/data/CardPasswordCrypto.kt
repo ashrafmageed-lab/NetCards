@@ -5,6 +5,7 @@ import android.security.keystore.KeyProperties
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
+import java.util.UUID
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -13,9 +14,8 @@ import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Per-install encryption for card credentials stored in Room.
- *
- * The AES key is non-exportable and held by Android Keystore. Portable backups
- * continue to use BackupCrypto and a user-supplied passphrase.
+ * Each ciphertext is authenticated against the card's immutable stable UUID.
+ * Portable backups continue to use BackupCrypto and a user-supplied passphrase.
  */
 object CardPasswordCrypto {
     private const val KEY_ALIAS = "netcards.card-passwords.aes-gcm.v1"
@@ -24,7 +24,7 @@ object CardPasswordCrypto {
     private const val TAG_BITS = 128
     private const val VERSION = 1
     private val MAGIC = byteArrayOf(0x4E, 0x43, 0x50, 0x57) // NCPW
-    private val AAD = "NetCards++:cards.password:v1".toByteArray(Charsets.UTF_8)
+    private val AAD_PREFIX = "NetCards++:cards.password:v1:".toByteArray(Charsets.UTF_8)
 
     @Volatile
     private var keyProvider: () -> SecretKey = { getOrCreateAndroidKey() }
@@ -32,51 +32,79 @@ object CardPasswordCrypto {
     @Volatile
     private var cachedAndroidKey: SecretKey? = null
 
-    fun encrypt(plaintext: String): ByteArray {
+    fun encrypt(plaintext: String, cardStableId: String): ByteArray {
+        val stableIdBytes = validateStableId(cardStableId)
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, keyProvider())
-        cipher.updateAAD(AAD)
+        cipher.updateAAD(AAD_PREFIX + stableIdBytes)
         val nonce = cipher.iv
         check(nonce.size == NONCE_BYTES) { "Unexpected AES-GCM nonce size" }
         val ciphertext = cipher.doFinal(plaintext.toByteArray(StandardCharsets.UTF_8))
 
-        return ByteArray(MAGIC.size + 1 + nonce.size + ciphertext.size).also { output ->
-            MAGIC.copyInto(output, 0)
-            output[MAGIC.size] = VERSION.toByte()
-            nonce.copyInto(output, MAGIC.size + 1)
-            ciphertext.copyInto(output, MAGIC.size + 1 + nonce.size)
+        return ByteArray(MAGIC.size + 1 + 1 + stableIdBytes.size + nonce.size + ciphertext.size).also { output ->
+            var offset = 0
+            MAGIC.copyInto(output, offset)
+            offset += MAGIC.size
+            output[offset++] = VERSION.toByte()
+            output[offset++] = stableIdBytes.size.toByte()
+            stableIdBytes.copyInto(output, offset)
+            offset += stableIdBytes.size
+            nonce.copyInto(output, offset)
+            offset += nonce.size
+            ciphertext.copyInto(output, offset)
         }
     }
 
-    fun decrypt(envelope: ByteArray): String {
-        val headerSize = MAGIC.size + 1 + NONCE_BYTES
-        require(envelope.size >= headerSize + TAG_BITS / 8) {
+    fun decrypt(envelope: ByteArray): CardPasswordValue {
+        val minimumSize = MAGIC.size + 1 + 1 + 36 + NONCE_BYTES + TAG_BITS / 8
+        require(envelope.size >= minimumSize) {
             "بيانات كلمة المرور المشفرة غير مكتملة"
         }
         require(envelope.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)) {
             "تنسيق كلمة المرور المشفرة غير معروف"
         }
-        require((envelope[MAGIC.size].toInt() and 0xFF) == VERSION) {
+
+        var offset = MAGIC.size
+        require((envelope[offset++].toInt() and 0xFF) == VERSION) {
             "إصدار تشفير كلمة المرور غير مدعوم"
         }
+        val stableIdLength = envelope[offset++].toInt() and 0xFF
+        require(stableIdLength == 36 && envelope.size >= offset + stableIdLength + NONCE_BYTES + TAG_BITS / 8) {
+            "هوية الكارت داخل بيانات التشفير غير صالحة"
+        }
+        val stableIdBytes = envelope.copyOfRange(offset, offset + stableIdLength)
+        val stableId = String(stableIdBytes, StandardCharsets.UTF_8)
+        validateStableId(stableId)
+        offset += stableIdLength
 
-        val nonceStart = MAGIC.size + 1
-        val nonce = envelope.copyOfRange(nonceStart, nonceStart + NONCE_BYTES)
-        val ciphertext = envelope.copyOfRange(nonceStart + NONCE_BYTES, envelope.size)
+        val nonce = envelope.copyOfRange(offset, offset + NONCE_BYTES)
+        offset += NONCE_BYTES
+        val ciphertext = envelope.copyOfRange(offset, envelope.size)
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, keyProvider(), GCMParameterSpec(TAG_BITS, nonce))
-        cipher.updateAAD(AAD)
+        cipher.updateAAD(AAD_PREFIX + stableIdBytes)
 
         val plaintext = try {
             cipher.doFinal(ciphertext)
         } catch (error: AEADBadTagException) {
-            throw SecurityException("تعذر التحقق من سلامة كلمة المرور أو مفتاح تشفير الجهاز", error)
+            throw SecurityException("تعذر التحقق من سلامة كلمة المرور أو هوية الكارت أو مفتاح الجهاز", error)
         }
-        return StandardCharsets.UTF_8.newDecoder()
+        val decoded = StandardCharsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)
             .decode(java.nio.ByteBuffer.wrap(plaintext))
             .toString()
+        return CardPasswordValue(stableId, decoded)
+    }
+
+    private fun validateStableId(value: String): ByteArray {
+        val canonical = try {
+            UUID.fromString(value).toString()
+        } catch (_: IllegalArgumentException) {
+            throw IllegalArgumentException("Card password encryption requires a valid stable UUID")
+        }
+        require(canonical == value) { "Card stable UUID must be canonical lowercase text" }
+        return value.toByteArray(StandardCharsets.UTF_8)
     }
 
     @Synchronized
@@ -113,8 +141,10 @@ object CardPasswordCrypto {
 
 class CardPasswordConverters {
     @androidx.room.TypeConverter
-    fun encryptForRoom(value: String): ByteArray = CardPasswordCrypto.encrypt(value)
+    fun encryptForRoom(value: CardPasswordValue): ByteArray =
+        CardPasswordCrypto.encrypt(value.plaintext, value.cardStableId)
 
     @androidx.room.TypeConverter
-    fun decryptFromRoom(value: ByteArray): String = CardPasswordCrypto.decrypt(value)
+    fun decryptFromRoom(value: ByteArray): CardPasswordValue =
+        CardPasswordCrypto.decrypt(value)
 }
