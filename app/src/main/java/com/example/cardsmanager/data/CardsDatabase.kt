@@ -24,6 +24,18 @@ abstract class CardsDatabase : RoomDatabase() {
     abstract fun cardsDao(): CardsDao
 
     companion object {
+        private data class LegacyCardRow(
+            val id: Long,
+            val categoryId: Long,
+            val name: String,
+            val plaintextPassword: String,
+            val plan: String,
+            val status: String,
+            val issuedAt: Long?,
+            val createdAt: Long,
+            val stableId: String
+        )
+
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 val categoryCountBefore = db.query("SELECT COUNT(*) FROM categories").use { cursor ->
@@ -118,18 +130,6 @@ abstract class CardsDatabase : RoomDatabase() {
                         "stableId TEXT NOT NULL DEFAULT '', " +
                         "FOREIGN KEY(categoryId) REFERENCES categories(id) " +
                         "ON UPDATE NO ACTION ON DELETE CASCADE)"
-                )
-
-                data class LegacyCardRow(
-                    val id: Long,
-                    val categoryId: Long,
-                    val name: String,
-                    val plaintextPassword: String,
-                    val plan: String,
-                    val status: String,
-                    val issuedAt: Long?,
-                    val createdAt: Long,
-                    val stableId: String
                 )
 
                 // Keyset batches keep memory bounded and close each read cursor before writes.
