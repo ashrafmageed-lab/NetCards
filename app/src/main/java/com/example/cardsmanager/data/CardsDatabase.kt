@@ -287,9 +287,7 @@ abstract class CardsDatabase : RoomDatabase() {
                     "netcards_db_security_state",
                     Context.MODE_PRIVATE
                 )
-                check(preferences.edit().putBoolean(cleanupKey, true).commit()) {
-                    "Could not record the clean state of a newly created database"
-                }
+                preferences.edit().putBoolean(cleanupKey, true).apply()
 
                 val now = System.currentTimeMillis()
 
