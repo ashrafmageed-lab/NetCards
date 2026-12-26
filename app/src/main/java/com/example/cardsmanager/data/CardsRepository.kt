@@ -100,34 +100,30 @@ class CardsRepository(private val dao: CardsDao) {
     suspend fun importCardsBatch(
         categoryId: Long,
         parsedCards: List<CardTextParser.ParsedCard>,
-        replaceExisting: Boolean
+        replaceExisting: Boolean,
+        invalidRowCount: Int = 0
     ): BatchImportSummary = withContext(Dispatchers.IO) {
-        if (replaceExisting) {
-            dao.deleteAvailableCards(categoryId)
+        if (replaceExisting && invalidRowCount > 0) {
+            return@withContext BatchImportSummary(
+                importedCount = 0,
+                duplicateSkippedCount = 0,
+                totalProcessed = parsedCards.size
+            )
         }
 
-        var imported = 0
-        var duplicates = 0
-
-        for (parsed in parsedCards) {
-            val card = CardEntity(
+        val cards = parsedCards.map { parsed ->
+            CardEntity(
                 categoryId = categoryId,
                 name = parsed.name.trim(),
                 password = parsed.password.trim(),
                 plan = parsed.plan.trim()
             )
-            val insertId = dao.insertCardIgnore(card)
-            if (insertId != -1L) {
-                imported++
-            } else {
-                duplicates++
-            }
         }
-
+        val imported = dao.importCardsBatchAtomically(categoryId, cards, replaceExisting)
         BatchImportSummary(
             importedCount = imported,
-            duplicateSkippedCount = duplicates,
-            totalProcessed = parsedCards.size
+            duplicateSkippedCount = cards.size - imported,
+            totalProcessed = cards.size
         )
     }
 

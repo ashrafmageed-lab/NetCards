@@ -128,7 +128,8 @@ class HomeViewModel @Inject constructor(
             val summary = repository.importCardsBatch(
                 categoryId = categoryId,
                 parsedCards = parseResult.validCards,
-                replaceExisting = replaceExisting
+                replaceExisting = replaceExisting,
+                invalidRowCount = parseResult.invalidLines.size
             )
             _importSummary.value = Pair(
                 summary.copy(duplicateSkippedCount = summary.duplicateSkippedCount + parseResult.duplicateCountInFile),

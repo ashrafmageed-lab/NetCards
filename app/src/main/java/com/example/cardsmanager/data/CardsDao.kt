@@ -196,6 +196,21 @@ interface CardsDao {
         BackupSnapshot(getAllCategoriesList(), getAllCardsList())
 
     @Transaction
+    suspend fun importCardsBatchAtomically(
+        categoryId: Long,
+        cards: List<CardEntity>,
+        replaceExisting: Boolean
+    ): Int {
+        if (replaceExisting) deleteAvailableCards(categoryId)
+        var imported = 0
+        for (card in cards) {
+            check(card.categoryId == categoryId) { "Import batch contains a card for another category" }
+            if (insertCardIgnore(card.copy(id = 0)) != -1L) imported++
+        }
+        return imported
+    }
+
+    @Transaction
     suspend fun restoreBackupData(categories: List<BackupCategoryImport>, cards: List<BackupCardImport>): Int {
         val categoryIds = mutableMapOf<Long, Long>()
         for (entry in categories) categoryIds[entry.oldId] = insertCategory(entry.category)
