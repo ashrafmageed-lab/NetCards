@@ -120,40 +120,71 @@ abstract class CardsDatabase : RoomDatabase() {
                         "ON UPDATE NO ACTION ON DELETE CASCADE)"
                 )
 
-                db.query(
-                    "SELECT id, categoryId, name, password, plan, status, issuedAt, createdAt, stableId " +
-                        "FROM cards ORDER BY id ASC"
-                ).use { cursor ->
-                    while (cursor.moveToNext()) {
-                        check(cursor.getType(3) == Cursor.FIELD_TYPE_STRING) {
-                            "Unexpected non-text password in pre-encryption Room database"
+                data class LegacyCardRow(
+                    val id: Long,
+                    val categoryId: Long,
+                    val name: String,
+                    val plaintextPassword: String,
+                    val plan: String,
+                    val status: String,
+                    val issuedAt: Long?,
+                    val createdAt: Long,
+                    val stableId: String
+                )
+
+                // Keyset batches keep memory bounded and close each read cursor before writes.
+                var lastId = Long.MIN_VALUE
+                while (true) {
+                    val batch = mutableListOf<LegacyCardRow>()
+                    db.query(
+                        "SELECT id, categoryId, name, password, plan, status, issuedAt, createdAt, stableId " +
+                            "FROM cards WHERE id > ? ORDER BY id ASC LIMIT 256",
+                        arrayOf(lastId)
+                    ).use { cursor ->
+                        while (cursor.moveToNext()) {
+                            check(cursor.getType(3) == Cursor.FIELD_TYPE_STRING) {
+                                "Unexpected non-text password in pre-encryption Room database"
+                            }
+                            batch += LegacyCardRow(
+                                id = cursor.getLong(0),
+                                categoryId = cursor.getLong(1),
+                                name = cursor.getString(2),
+                                plaintextPassword = cursor.getString(3),
+                                plan = cursor.getString(4),
+                                status = cursor.getString(5),
+                                issuedAt = if (cursor.isNull(6)) null else cursor.getLong(6),
+                                createdAt = cursor.getLong(7),
+                                stableId = cursor.getString(8)
+                            )
                         }
-                        val plaintextPassword = cursor.getString(3)
-                        val stableId = cursor.getString(8)
-                        val encryptedPassword = CardPasswordCrypto.encrypt(plaintextPassword, stableId)
+                    }
+                    if (batch.isEmpty()) break
+
+                    for (row in batch) {
+                        val encryptedPassword = CardPasswordCrypto.encrypt(row.plaintextPassword, row.stableId)
                         val verifiedPassword = CardPasswordCrypto.decrypt(encryptedPassword)
                         check(
-                            verifiedPassword.cardStableId == stableId &&
-                                verifiedPassword.plaintext == plaintextPassword
+                            verifiedPassword.cardStableId == row.stableId &&
+                                verifiedPassword.plaintext == row.plaintextPassword
                         ) { "Card password verification failed during migration" }
-                        val issuedAt: Long? = if (cursor.isNull(6)) null else cursor.getLong(6)
                         db.execSQL(
                             "INSERT INTO cards_encrypted " +
                                 "(id, categoryId, name, password, plan, status, issuedAt, createdAt, stableId) " +
                                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                             arrayOf(
-                                cursor.getLong(0),
-                                cursor.getLong(1),
-                                cursor.getString(2),
+                                row.id,
+                                row.categoryId,
+                                row.name,
                                 encryptedPassword,
-                                cursor.getString(4),
-                                cursor.getString(5),
-                                issuedAt,
-                                cursor.getLong(7),
-                                stableId
+                                row.plan,
+                                row.status,
+                                row.issuedAt,
+                                row.createdAt,
+                                row.stableId
                             )
                         )
                     }
+                    lastId = batch.last().id
                 }
 
                 val encryptedCount = db.query("SELECT COUNT(*) FROM cards_encrypted").use { cursor ->
