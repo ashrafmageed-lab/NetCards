@@ -224,8 +224,9 @@ interface CardsDao {
         return importedCards
     }
 
-    @Query("UPDATE cards SET status = 'AVAILABLE', issuedAt = NULL WHERE id = :cardId")
-    suspend fun undoDispense(cardId: Long)
+    // Undo is an explicit local inventory correction; never changes cards outside ISSUED.
+    @Query("UPDATE cards SET status = 'AVAILABLE', issuedAt = NULL WHERE id = :cardId AND status = 'ISSUED'")
+    suspend fun undoDispense(cardId: Long): Int
     @Query("DELETE FROM cards WHERE categoryId = :categoryId AND status = 'AVAILABLE'")
     suspend fun deleteAvailableCards(categoryId: Long): Int
     @Query("DELETE FROM cards WHERE categoryId = :categoryId")
@@ -247,9 +248,11 @@ interface CardsDao {
     suspend fun softDeleteAvailableCards(categoryId: Long): Int
     @Query("UPDATE cards SET status = 'TRASH' WHERE categoryId = :categoryId")
     suspend fun softDeleteAllCardsInCategory(categoryId: Long): Int
-    @Query("UPDATE cards SET status = 'AVAILABLE' WHERE id = :cardId")
+    // issuedAt is retained while a card is in TRASH, so it is the durable marker
+    // of the pre-trash state without adding a destructive schema migration.
+    @Query("UPDATE cards SET status = CASE WHEN issuedAt IS NULL THEN 'AVAILABLE' ELSE 'ISSUED' END WHERE id = :cardId AND status = 'TRASH'")
     suspend fun restoreFromTrash(cardId: Long): Int
-    @Query("UPDATE cards SET status = 'AVAILABLE' WHERE status = 'TRASH'")
+    @Query("UPDATE cards SET status = CASE WHEN issuedAt IS NULL THEN 'AVAILABLE' ELSE 'ISSUED' END WHERE status = 'TRASH'")
     suspend fun restoreAllFromTrash(): Int
     @Query("DELETE FROM cards WHERE status = 'TRASH'")
     suspend fun emptyTrash(): Int
