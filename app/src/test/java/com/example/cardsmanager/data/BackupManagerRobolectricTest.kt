@@ -124,6 +124,47 @@ class BackupManagerRobolectricTest {
     }
 
     @Test
+    fun restoreV3_rejectsDifferentUuidWithExistingNoCaseUsernameConflict() = runBlocking {
+        val categoryUuid = UUID.randomUUID().toString()
+        val categoryId = dao.insertCategory(
+            CategoryEntity(name = "5GB", createdAt = 100L, stableId = categoryUuid)
+        )
+        dao.insertCard(
+            CardEntity(categoryId = categoryId, name = "User-ABC", password = "existing-secret", createdAt = 200L)
+        )
+
+        val payload = JSONObject().apply {
+            put("app", "HotspotCardsManager")
+            put("backupVersion", 3)
+            put("exportTimestamp", 300L)
+            put("categories", JSONArray().put(JSONObject().apply {
+                put("stableId", categoryUuid)
+                put("name", "5GB")
+                put("colorArgb", 0xFF2563EB.toInt())
+                put("sortOrder", 0)
+                put("createdAt", 100L)
+            }))
+            put("cards", JSONArray().put(JSONObject().apply {
+                put("stableId", UUID.randomUUID().toString())
+                put("categoryStableId", categoryUuid)
+                put("name", "user-abc")
+                put("password", "incoming-secret")
+                put("plan", "")
+                put("status", "AVAILABLE")
+                put("issuedAt", JSONObject.NULL)
+                put("createdAt", 200L)
+            }))
+        }
+        val encrypted = BackupCrypto.encrypt(payload.toString(), "correct horse battery staple")
+        val result = BackupManager.restoreBackupJson(dao, encrypted, "correct horse battery staple")
+
+        assertTrue(result.isFailure)
+        assertEquals(1, dao.getAllCategoriesList().size)
+        assertEquals(1, dao.getAllCardsList().size)
+        assertEquals("existing-secret", dao.getAllCardsList().single().password)
+    }
+
+    @Test
     fun restoreV3_rejectsMalformedStatusBeforeWritingAnything() = runBlocking {
         val categoryUuid = UUID.randomUUID().toString()
         val payload = JSONObject().apply {
