@@ -95,6 +95,7 @@ fun CategoriesScreen(
     var showAddCardDialog by remember { mutableStateOf(false) }
     var showBatchRechargeDialog by remember { mutableStateOf(false) }
     var deletingCard by remember { mutableStateOf<CardEntity?>(null) }
+    var pendingExport by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingFileImportCategoryId by remember { mutableStateOf<Long?>(null) }
     var pendingFileImportReplace by remember { mutableStateOf(false) }
 
@@ -163,7 +164,7 @@ fun CategoriesScreen(
                     onExport = {
                         scope.launch {
                             val text = viewModel.getCardsExportText(selectedCategoryWithStats.category.id, availableOnly = false)
-                            WhatsAppShareHelper.shareViaChooser(context, text, "تصدير كروت الفئة")
+                            pendingExport = text to "تصدير كروت الفئة"
                         }
                     },
                     onPurge = { purgingCategory = selectedCategoryWithStats },
@@ -303,7 +304,7 @@ fun CategoriesScreen(
             onExportFirst = {
                 scope.launch {
                     val exportText = viewModel.getCardsExportText(purgingCategory!!.category.id, availableOnly = true)
-                    WhatsAppShareHelper.shareViaChooser(context, exportText, "تصدير كروت قبل التفريغ")
+                    pendingExport = exportText to "تصدير كروت قبل التفريغ"
                 }
             },
             onConfirmPurge = { includeIssued ->
@@ -341,6 +342,33 @@ fun CategoriesScreen(
                 filePickerLauncher.launch(arrayOf("text/plain", "text/csv", "application/octet-stream"))
             },
             onDismiss = { showBatchRechargeDialog = false }
+        )
+    }
+
+    // Credential export requires a deliberate confirmation before opening the system share sheet.
+    if (pendingExport != null) {
+        AlertDialog(
+            onDismissRequest = { pendingExport = null },
+            title = { Text("تأكيد تصدير بيانات الدخول") },
+            text = {
+                Text(
+                    "قد يحتوي التصدير على أسماء المستخدمين وكلمات المرور، وقد يشمل كروتًا مُخرَجة بحسب العملية. لا تشارك هذه البيانات مع العملاء أو جهات غير موثوقة؛ تسليم العملاء يتم عبر WhatsApp الرسمي."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val export = pendingExport
+                        pendingExport = null
+                        if (export != null) {
+                            WhatsAppShareHelper.shareViaChooser(context, export.first, export.second)
+                        }
+                    }
+                ) { Text("متابعة إلى المشاركة") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingExport = null }) { Text("إلغاء") }
+            }
         )
     }
 
