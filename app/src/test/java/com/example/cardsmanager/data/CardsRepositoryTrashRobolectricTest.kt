@@ -21,6 +21,7 @@ class CardsRepositoryTrashRobolectricTest {
 
     @Before
     fun createDb() {
+        TestCardPasswordKeys.install()
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, CardsDatabase::class.java)
             .allowMainThreadQueries()
@@ -31,6 +32,7 @@ class CardsRepositoryTrashRobolectricTest {
     @After
     fun closeDb() {
         db.close()
+        TestCardPasswordKeys.reset()
     }
 
     @Test
