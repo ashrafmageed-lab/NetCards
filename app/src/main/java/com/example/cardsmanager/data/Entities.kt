@@ -72,3 +72,15 @@ data class CategoryWithStats(
     val usagePercentage: Float
         get() = if (totalCount > 0) (issuedCount.toFloat() / totalCount.toFloat()) else 0f
 }
+
+
+@Entity(
+    tableName = "backup_import_receipts",
+    indices = [Index(value = ["fingerprint"], unique = true)]
+)
+data class BackupImportReceiptEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0,
+    val fingerprint: String,
+    val importedAt: Long = System.currentTimeMillis()
+)

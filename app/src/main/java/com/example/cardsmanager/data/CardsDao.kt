@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.Flow
 data class BackupCategoryImport(val oldId: Long, val category: CategoryEntity)
 data class BackupCardImport(val oldCategoryId: Long, val card: CardEntity)
 data class BackupSnapshot(val categories: List<CategoryEntity>, val cards: List<CardEntity>)
+data class StableCardImport(val categoryStableId: String, val card: CardEntity)
 
 @Dao
 interface CardsDao {
@@ -19,10 +20,14 @@ interface CardsDao {
     fun getAllCategories(): Flow<List<CategoryEntity>>
     @Query("SELECT * FROM categories WHERE id = :id LIMIT 1")
     suspend fun getCategoryById(id: Long): CategoryEntity?
+    @Query("SELECT * FROM categories WHERE stableId = :stableId LIMIT 1")
+    suspend fun getCategoryByStableId(stableId: String): CategoryEntity?
     @Query("SELECT * FROM categories")
     suspend fun getAllCategoriesList(): List<CategoryEntity>
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCategory(category: CategoryEntity): Long
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertCategoryIgnore(category: CategoryEntity): Long
     @Update
     suspend fun updateCategory(category: CategoryEntity)
     @Delete
@@ -46,6 +51,14 @@ interface CardsDao {
     fun searchIssuedCards(query: String): Flow<List<CardEntity>>
     @Query("SELECT * FROM cards")
     suspend fun getAllCardsList(): List<CardEntity>
+    @Query("SELECT * FROM cards WHERE stableId = :stableId LIMIT 1")
+    suspend fun getCardByStableId(stableId: String): CardEntity?
+    @Query("SELECT * FROM cards WHERE categoryId = :categoryId AND name = :name COLLATE NOCASE LIMIT 1")
+    suspend fun getCardByCategoryAndName(categoryId: Long, name: String): CardEntity?
+    @Query("SELECT COUNT(*) FROM backup_import_receipts WHERE fingerprint = :fingerprint")
+    suspend fun getBackupImportReceiptCount(fingerprint: String): Int
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertBackupImportReceipt(receipt: BackupImportReceiptEntity): Long
 
     @Query("SELECT COUNT(*) FROM cards WHERE categoryId = :categoryId AND status = 'AVAILABLE'")
     fun countAvailableCards(categoryId: Long): Flow<Int>
@@ -71,6 +84,90 @@ interface CardsDao {
     suspend fun getOldestAvailableCard(categoryId: Long): CardEntity?
     @Query("SELECT * FROM cards WHERE categoryId = :categoryId AND status = 'AVAILABLE' ORDER BY id ASC LIMIT :limit")
     suspend fun getOldestAvailableCards(categoryId: Long, limit: Int): List<CardEntity>
+
+    @Transaction
+    suspend fun restoreBackupV3(
+        categories: List<CategoryEntity>,
+        cards: List<StableCardImport>
+    ): Int {
+        val categoryIds = mutableMapOf<String, Long>()
+        for (incoming in categories) {
+            val existing = getCategoryByStableId(incoming.stableId)
+            if (existing != null) {
+                check(
+                    existing.name == incoming.name &&
+                        existing.colorArgb == incoming.colorArgb &&
+                        existing.sortOrder == incoming.sortOrder &&
+                        existing.createdAt == incoming.createdAt
+                ) { "Category stable ID conflicts with existing content" }
+                categoryIds[incoming.stableId] = existing.id
+            } else {
+                val insertedId = insertCategoryIgnore(incoming.copy(id = 0))
+                check(insertedId != -1L) { "Category stable ID could not be inserted" }
+                categoryIds[incoming.stableId] = insertedId
+            }
+        }
+
+        var importedCards = 0
+        for (entry in cards) {
+            val targetCategoryId = categoryIds[entry.categoryStableId]
+                ?: throw IllegalArgumentException("Backup card references an unknown category UUID")
+            val incoming = entry.card.copy(categoryId = targetCategoryId, id = 0)
+            val existingByUuid = getCardByStableId(incoming.stableId)
+            if (existingByUuid != null) {
+                check(
+                    existingByUuid.categoryId == incoming.categoryId &&
+                        existingByUuid.name == incoming.name &&
+                        existingByUuid.password == incoming.password &&
+                        existingByUuid.plan == incoming.plan &&
+                        existingByUuid.status == incoming.status &&
+                        existingByUuid.issuedAt == incoming.issuedAt &&
+                        existingByUuid.createdAt == incoming.createdAt
+                ) { "Card stable ID conflicts with existing content" }
+                continue
+            }
+
+            check(getCardByCategoryAndName(targetCategoryId, incoming.name) == null) {
+                "Card username conflicts with an existing card in the category"
+            }
+            val insertedId = insertCardIgnore(incoming)
+            check(insertedId != -1L) { "Card could not be inserted without conflict" }
+            importedCards++
+        }
+        return importedCards
+    }
+
+    @Transaction
+    suspend fun restoreLegacyBackupDataWithReceipt(
+        categories: List<BackupCategoryImport>,
+        cards: List<BackupCardImport>,
+        fingerprint: String
+    ): Int {
+        check(getBackupImportReceiptCount(fingerprint) == 0) {
+            "This exact legacy backup payload has already been imported"
+        }
+
+        val categoryIds = mutableMapOf<Long, Long>()
+        for (entry in categories) {
+            val insertedId = insertCategoryIgnore(entry.category.copy(id = 0))
+            check(insertedId != -1L) { "Legacy category could not be inserted" }
+            categoryIds[entry.oldId] = insertedId
+        }
+
+        var importedCards = 0
+        for (entry in cards) {
+            val targetCategoryId = categoryIds[entry.oldCategoryId]
+                ?: throw IllegalArgumentException("Legacy backup card references an unknown category")
+            val insertedId = insertCardIgnore(entry.card.copy(id = 0, categoryId = targetCategoryId))
+            check(insertedId != -1L) { "Legacy backup card conflicts with imported data" }
+            importedCards++
+        }
+
+        val receiptId = insertBackupImportReceipt(BackupImportReceiptEntity(fingerprint = fingerprint))
+        check(receiptId != -1L) { "Legacy backup receipt could not be recorded" }
+        return importedCards
+    }
+
     @Query("UPDATE cards SET status = :status, issuedAt = :issuedAt WHERE id = :cardId")
     suspend fun updateCardStatus(cardId: Long, status: String, issuedAt: Long?)
 

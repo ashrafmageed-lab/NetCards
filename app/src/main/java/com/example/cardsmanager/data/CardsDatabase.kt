@@ -12,7 +12,8 @@ import java.util.UUID
 @Database(
     entities = [
         CategoryEntity::class,
-        CardEntity::class
+        CardEntity::class,
+        BackupImportReceiptEntity::class
     ],
     version = 2,
     exportSchema = true
@@ -60,6 +61,8 @@ abstract class CardsDatabase : RoomDatabase() {
 
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_categories_stableId ON categories(stableId)")
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_cards_stableId ON cards(stableId)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS backup_import_receipts (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, fingerprint TEXT NOT NULL, importedAt INTEGER NOT NULL)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_backup_import_receipts_fingerprint ON backup_import_receipts(fingerprint)")
 
                 val categoryCountAfter = db.query("SELECT COUNT(*) FROM categories").use { cursor ->
                     check(cursor.moveToFirst())
