@@ -238,6 +238,13 @@ interface CardsDao {
     @Query("DELETE FROM categories")
     suspend fun clearAllCategories(): Int
 
+    // Keep the explicit full reset atomic: cards are removed before their categories.
+    @Transaction
+    suspend fun clearAllDataAtomically() {
+        clearAllCards()
+        clearAllCategories()
+    }
+
     @Query("SELECT * FROM cards WHERE status = 'TRASH' ORDER BY id DESC")
     fun getTrashCards(): Flow<List<CardEntity>>
     @Query("SELECT COUNT(*) FROM cards WHERE status = 'TRASH'")
