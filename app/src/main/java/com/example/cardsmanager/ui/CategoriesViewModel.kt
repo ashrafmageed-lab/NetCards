@@ -8,6 +8,7 @@ import com.example.cardsmanager.data.BatchImportSummary
 import com.example.cardsmanager.data.CardEntity
 import com.example.cardsmanager.data.CardsRepository
 import com.example.cardsmanager.data.TextFiles
+import com.example.cardsmanager.data.SettingsRepository
 import com.example.cardsmanager.data.CategoryEntity
 import com.example.cardsmanager.data.CategoryWithStats
 import com.example.cardsmanager.domain.CardTextParser
@@ -24,7 +25,8 @@ import javax.inject.Inject
 
 @HiltViewModel
 class CategoriesViewModel @Inject constructor(
-    private val repository: CardsRepository
+    private val repository: CardsRepository,
+    private val settingsRepository: SettingsRepository
 ) : ViewModel() {
 
     val categoriesWithStats: StateFlow<List<CategoryWithStats>> =
@@ -49,6 +51,10 @@ class CategoriesViewModel @Inject constructor(
 
     private val _importSummary = MutableStateFlow<Pair<BatchImportSummary, List<CardTextParser.InvalidLine>>?>(null)
     val importSummary: StateFlow<Pair<BatchImportSummary, List<CardTextParser.InvalidLine>>?> = _importSummary.asStateFlow()
+
+    fun hasAdminPin(): Boolean = settingsRepository.hasPin()
+
+    fun verifyAdminPin(input: String): Boolean = settingsRepository.verifyPin(input)
 
     fun selectCategory(categoryId: Long?) {
         _selectedCategoryId.value = categoryId
