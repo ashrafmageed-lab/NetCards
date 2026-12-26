@@ -101,6 +101,77 @@ class CardsDatabaseMigrationRobolectricTest {
     }
 
     @Test
+    fun migrationFailure_rollsBackSchemaAndKeepsLegacyRows() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseName = "room-v1-migration-rollback-test.db"
+        context.deleteDatabase(databaseName)
+        val file = context.getDatabasePath(databaseName)
+        file.parentFile?.mkdirs()
+
+        val legacy = SQLiteDatabase.openOrCreateDatabase(file, null)
+        legacy.execSQL(
+            "CREATE TABLE categories (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "name TEXT NOT NULL, colorArgb INTEGER NOT NULL, " +
+                "sortOrder INTEGER NOT NULL, createdAt INTEGER NOT NULL)"
+        )
+        legacy.execSQL(
+            "CREATE TABLE cards (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "categoryId INTEGER NOT NULL, name TEXT NOT NULL COLLATE NOCASE, " +
+                "password TEXT NOT NULL, plan TEXT NOT NULL, status TEXT NOT NULL, " +
+                "issuedAt INTEGER, createdAt INTEGER NOT NULL, " +
+                "FOREIGN KEY(categoryId) REFERENCES categories(id) ON UPDATE NO ACTION ON DELETE CASCADE)"
+        )
+        legacy.execSQL("CREATE UNIQUE INDEX index_cards_categoryId_name ON cards(categoryId, name)")
+        legacy.execSQL("CREATE INDEX index_cards_categoryId_status ON cards(categoryId, status)")
+        legacy.execSQL("CREATE INDEX index_cards_issuedAt ON cards(issuedAt)")
+        legacy.execSQL("INSERT INTO categories (id,name,colorArgb,sortOrder,createdAt) VALUES (5,'Rollback category',1,0,100)")
+        legacy.execSQL("INSERT INTO cards (id,categoryId,name,password,plan,status,issuedAt,createdAt) VALUES (8,5,'rollback-user','rollback-pass','5GB','AVAILABLE',NULL,200)")
+        legacy.execSQL(
+            "CREATE TRIGGER fail_stable_id_update BEFORE UPDATE OF stableId ON cards " +
+                "BEGIN SELECT RAISE(ABORT, 'injected migration failure'); END"
+        )
+        legacy.version = 1
+        legacy.close()
+
+        val migrated = Room.databaseBuilder(context, CardsDatabase::class.java, databaseName)
+            .addMigrations(CardsDatabase.MIGRATION_1_2)
+            .allowMainThreadQueries()
+            .build()
+        var failed = false
+        try {
+            migrated.cardsDao().getAllCardsList()
+        } catch (_: Exception) {
+            failed = true
+        } finally {
+            migrated.close()
+        }
+
+        assertTrue(failed)
+        val reopened = SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+        try {
+            assertEquals(1, reopened.version)
+            val categoryColumns = mutableListOf<String>()
+            reopened.rawQuery("PRAGMA table_info(categories)", null).use { cursor ->
+                while (cursor.moveToNext()) categoryColumns += cursor.getString(1)
+            }
+            assertTrue(!categoryColumns.contains("stableId"))
+            reopened.rawQuery("SELECT name FROM categories WHERE id = 5", null).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Rollback category", cursor.getString(0))
+            }
+            reopened.rawQuery("SELECT password FROM cards WHERE id = 8", null).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("rollback-pass", cursor.getString(0))
+            }
+        } finally {
+            reopened.close()
+            context.deleteDatabase(databaseName)
+        }
+    }
+
+    @Test
     fun newEntities_receiveDistinctCanonicalStableIds() {
         val categoryA = CategoryEntity(name = "A")
         val categoryB = CategoryEntity(name = "B")

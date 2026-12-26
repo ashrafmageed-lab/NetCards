@@ -24,7 +24,7 @@ interface CardsDao {
     suspend fun getCategoryByStableId(stableId: String): CategoryEntity?
     @Query("SELECT * FROM categories")
     suspend fun getAllCategoriesList(): List<CategoryEntity>
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertCategory(category: CategoryEntity): Long
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertCategoryIgnore(category: CategoryEntity): Long
@@ -73,7 +73,7 @@ interface CardsDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertCardIgnore(card: CardEntity): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertCard(card: CardEntity): Long
     @Update
     suspend fun updateCard(card: CardEntity)
