@@ -145,7 +145,7 @@ fun HistoryScreen(
                     EmptyStateView(
                         icon = Icons.Default.History,
                         title = if (searchQuery.isNotEmpty()) "لا توجد نتائج بحث" else "لا يوجد سجل كروت مُخرَجة",
-                        description = if (searchQuery.isNotEmpty()) "جرّب البحث باسم آخر." else "عند سحب الكروت من الشاشة الرئيسية ستظهر في هذا السجل."
+                        description = if (searchQuery.isNotEmpty()) "جرّب البحث باسم آخر." else "هذا السجل للمراجعة الإدارية للكروت التي أُخرجت سابقًا من المخزون."
                     )
                 }
             } else {
