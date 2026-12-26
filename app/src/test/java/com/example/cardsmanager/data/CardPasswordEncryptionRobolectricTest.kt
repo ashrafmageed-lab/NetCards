@@ -295,6 +295,69 @@ class CardPasswordEncryptionRobolectricTest {
         }
     }
 
+    @Test
+    fun migration_2_to_3_preservesRowsAcrossThe256CardBatchBoundary() {
+        TestCardPasswordKeys.install()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "password-encryption-257-batch.db"
+        context.deleteDatabase(name)
+        val file = context.getDatabasePath(name)
+        file.parentFile?.mkdirs()
+        val legacy = SQLiteDatabase.openOrCreateDatabase(file, null)
+        legacy.execSQL("CREATE TABLE categories (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, colorArgb INTEGER NOT NULL, sortOrder INTEGER NOT NULL, createdAt INTEGER NOT NULL, stableId TEXT NOT NULL DEFAULT '')")
+        legacy.execSQL("CREATE TABLE cards (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, categoryId INTEGER NOT NULL, name TEXT NOT NULL COLLATE NOCASE, password TEXT NOT NULL, plan TEXT NOT NULL, status TEXT NOT NULL, issuedAt INTEGER, createdAt INTEGER NOT NULL, stableId TEXT NOT NULL DEFAULT '', FOREIGN KEY(categoryId) REFERENCES categories(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+        legacy.execSQL("CREATE TABLE backup_import_receipts (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, fingerprint TEXT NOT NULL, importedAt INTEGER NOT NULL)")
+        legacy.execSQL("CREATE UNIQUE INDEX index_categories_stableId ON categories(stableId)")
+        legacy.execSQL("CREATE UNIQUE INDEX index_cards_stableId ON cards(stableId)")
+        legacy.execSQL("CREATE UNIQUE INDEX index_cards_categoryId_name ON cards(categoryId, name)")
+        legacy.execSQL("CREATE INDEX index_cards_categoryId_status ON cards(categoryId, status)")
+        legacy.execSQL("CREATE INDEX index_cards_issuedAt ON cards(issuedAt)")
+        legacy.execSQL("CREATE UNIQUE INDEX index_backup_import_receipts_fingerprint ON backup_import_receipts(fingerprint)")
+        legacy.execSQL("INSERT INTO categories (id,name,colorArgb,sortOrder,createdAt,stableId) VALUES (41,'Batch category',1,1,1000,?)", arrayOf(UUID.randomUUID().toString().lowercase()))
+
+        val expectedStableIds = mutableMapOf<Long, String>()
+        for (index in 0 until 257) {
+            val id = 1_000L + index
+            val stableId = UUID.randomUUID().toString().lowercase()
+            expectedStableIds[id] = stableId
+            val status = if (index % 2 == 0) CardStatus.AVAILABLE.name else CardStatus.ISSUED.name
+            val issuedAt: Long? = if (status == CardStatus.ISSUED.name) 50_000L + index else null
+            legacy.execSQL(
+                "INSERT INTO cards (id,categoryId,name,password,plan,status,issuedAt,createdAt,stableId) VALUES (?,?,?,?,?,?,?,?,?)",
+                arrayOf(id, 41L, "batch-user-$index", "batch-secret-$index", "plan-$index", status, issuedAt, 60_000L + index, stableId)
+            )
+        }
+        legacy.version = 2
+        legacy.close()
+
+        val database = Room.databaseBuilder(context, CardsDatabase::class.java, name)
+            .addMigrations(CardsDatabase.MIGRATION_2_3)
+            .addCallback(CardsDatabase.securityCallback(context, name))
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val cards = database.cardsDao().getAllCardsList().associateBy { it.id }
+            assertEquals(257, cards.size)
+            for (index in 0 until 257) {
+                val id = 1_000L + index
+                val card = cards.getValue(id)
+                val expectedStatus = if (index % 2 == 0) CardStatus.AVAILABLE.name else CardStatus.ISSUED.name
+                assertEquals(expectedStableIds.getValue(id), card.stableId)
+                assertEquals("batch-user-$index", card.name)
+                assertEquals("batch-secret-$index", card.password)
+                assertEquals("plan-$index", card.plan)
+                assertEquals(expectedStatus, card.status)
+                assertEquals(if (index % 2 == 0) null else 50_000L + index, card.issuedAt)
+                assertEquals(60_000L + index, card.createdAt)
+            }
+            assertEquals(3, database.openHelper.writableDatabase.version)
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+            TestCardPasswordKeys.reset()
+        }
+    }
+
     private fun createV2Database(context: Context, name: String): java.io.File {
         val file = context.getDatabasePath(name)
         file.parentFile?.mkdirs()
