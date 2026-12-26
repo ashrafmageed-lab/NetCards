@@ -47,7 +47,10 @@ data class CategoryEntity(
         Index(value = ["issuedAt"])
     ]
 )
-data class CardPasswordValue(val cardStableId: String, val plaintext: String)
+data class CardPasswordValue(val cardStableId: String, val plaintext: String) {
+    override fun toString(): String =
+        "CardPasswordValue(cardStableId=$cardStableId, plaintext=[REDACTED])"
+}
 
 data class CardEntity(
     @PrimaryKey(autoGenerate = true)
