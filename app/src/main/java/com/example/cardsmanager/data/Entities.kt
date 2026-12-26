@@ -14,7 +14,8 @@ enum class CardStatus {
 }
 
 @Entity(
-    tableName = "categories"
+    tableName = "categories",
+    indices = [Index(value = ["stableId"], unique = true)]
 )
 data class CategoryEntity(
     @PrimaryKey(autoGenerate = true)
