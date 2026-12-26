@@ -97,6 +97,7 @@ fun CategoriesScreen(
     var showBatchRechargeDialog by remember { mutableStateOf(false) }
     var deletingCard by remember { mutableStateOf<CardEntity?>(null) }
     var pendingExport by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var exportAwaitingPin by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showExportPinDialog by remember { mutableStateOf(false) }
     var showPinSetupRequiredDialog by remember { mutableStateOf(false) }
     var pendingFileImportCategoryId by remember { mutableStateOf<Long?>(null) }
@@ -364,9 +365,11 @@ fun CategoriesScreen(
                         val export = pendingExport
                         pendingExport = null
                         if (export != null) {
+                            exportAwaitingPin = export
                             if (viewModel.hasAdminPin()) {
                                 showExportPinDialog = true
                             } else {
+                                exportAwaitingPin = null
                                 showPinSetupRequiredDialog = true
                             }
                         }
@@ -392,13 +395,16 @@ fun CategoriesScreen(
                     verifyPinAgainst = viewModel::verifyAdminPin,
                     onPinSuccess = {
                         showExportPinDialog = false
-                        val export = pendingExport
-                        pendingExport = null
+                        val export = exportAwaitingPin
+                        exportAwaitingPin = null
                         if (export != null) {
                             WhatsAppShareHelper.shareViaChooser(context, export.first, export.second)
                         }
                     },
-                    onCancel = { showExportPinDialog = false }
+                    onCancel = {
+                        showExportPinDialog = false
+                        exportAwaitingPin = null
+                    }
                 )
             }
         }
