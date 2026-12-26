@@ -90,7 +90,7 @@ class CardPasswordEncryptionRobolectricTest {
         val key = SecretKeySpec(ByteArray(32) { index -> (index + 1).toByte() }, "AES")
         CardPasswordCrypto.setKeyProviderForTests {
             calls++
-            if (calls > 1) throw IllegalStateException("injected migration failure")
+            if (calls > 2) throw IllegalStateException("injected migration failure after first copied row")
             key
         }
 
