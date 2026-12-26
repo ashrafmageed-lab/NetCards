@@ -91,6 +91,7 @@ fun SettingsScreen(
     var restoreJsonText by remember { mutableStateOf("") }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
     var showSetPinDialog by remember { mutableStateOf(false) }
+    var showVerifyPinBeforeChangeDialog by remember { mutableStateOf(false) }
     var showExportBackupDialog by remember { mutableStateOf(false) }
     var exportPassphrase by remember { mutableStateOf("") }
     var exportPassphraseConfirm by remember { mutableStateOf("") }
@@ -433,7 +434,7 @@ fun SettingsScreen(
 
                         if (pinLockEnabled || viewModel.hasPin()) {
                             OutlinedButton(
-                                onClick = { showSetPinDialog = true },
+                                onClick = { showVerifyPinBeforeChangeDialog = true },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text("تغيير رمز PIN")
@@ -727,6 +728,28 @@ fun SettingsScreen(
             },
             onDismiss = { showResetConfirmDialog = false }
         )
+    }
+
+    if (showVerifyPinBeforeChangeDialog) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showVerifyPinBeforeChangeDialog = false }
+        ) {
+            Card(
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                PinLockScreen(
+                    mode = PinMode.UNLOCK,
+                    title = "أدخل PIN الحالي لتغييره",
+                    verifyPinAgainst = viewModel::verifyPin,
+                    onPinSuccess = {
+                        showVerifyPinBeforeChangeDialog = false
+                        showSetPinDialog = true
+                    },
+                    onCancel = { showVerifyPinBeforeChangeDialog = false }
+                )
+            }
+        }
     }
 
     if (showSetPinDialog) {
