@@ -476,6 +476,14 @@ fun CategoryDetailView(
             }
         }
 
+        item {
+            Text(
+                text = "تصدير الكروت هنا لإدارة المخزون فقط؛ تسليم العملاء يتم عبر WhatsApp الرسمي.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
         // Actions Bar: Add Card, Recharge Stock, Export, Purge
         item {
             Row(
