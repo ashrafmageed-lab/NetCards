@@ -73,10 +73,8 @@ class CardsRepository(private val dao: CardsDao) {
         }
     }
 
-    suspend fun undoDispense(cardId: Long) {
-        withContext(Dispatchers.IO) {
-            dao.undoDispense(cardId)
-        }
+    suspend fun undoDispense(cardId: Long): Int = withContext(Dispatchers.IO) {
+        dao.undoDispense(cardId)
     }
 
     suspend fun addSingleCard(categoryId: Long, name: String, password: String, plan: String): Boolean {
