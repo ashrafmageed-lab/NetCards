@@ -13,6 +13,7 @@ import com.example.cardsmanager.data.CategoryEntity
 import com.example.cardsmanager.data.CategoryWithStats
 import com.example.cardsmanager.domain.CardTextParser
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @HiltViewModel
@@ -129,7 +131,7 @@ class CategoriesViewModel @Inject constructor(
     fun importBatchFromFile(context: Context, categoryId: Long, fileUri: Uri, replaceExisting: Boolean) {
         viewModelScope.launch {
             try {
-                val rawText = TextFiles.readTextFromUri(context, fileUri)
+                val rawText = withContext(Dispatchers.IO) { TextFiles.readTextFromUri(context, fileUri) }
                 importBatch(categoryId, rawText, replaceExisting)
             } catch (error: Exception) {
                 _importSummary.value = Pair(
