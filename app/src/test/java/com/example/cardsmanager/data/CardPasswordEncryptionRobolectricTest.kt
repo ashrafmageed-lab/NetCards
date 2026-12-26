@@ -28,6 +28,7 @@ class CardPasswordEncryptionRobolectricTest {
         val file = createV2Database(context, name)
         val database = Room.databaseBuilder(context, CardsDatabase::class.java, name)
             .addMigrations(CardsDatabase.MIGRATION_2_3)
+            .addCallback(CardsDatabase.securityCallback(context, name))
             .allowMainThreadQueries()
             .build()
 
@@ -62,6 +63,15 @@ class CardPasswordEncryptionRobolectricTest {
                 }
             } finally {
                 raw.close()
+            }
+            val databaseBytes = String(file.readBytes(), Charsets.ISO_8859_1)
+            assertFalse(databaseBytes.contains("legacy-secret-a"))
+            assertFalse(databaseBytes.contains("legacy-secret-b"))
+            val walFile = java.io.File(file.absolutePath + "-wal")
+            if (walFile.exists()) {
+                val walBytes = String(walFile.readBytes(), Charsets.ISO_8859_1)
+                assertFalse(walBytes.contains("legacy-secret-a"))
+                assertFalse(walBytes.contains("legacy-secret-b"))
             }
         } finally {
             if (database.isOpen) database.close()
