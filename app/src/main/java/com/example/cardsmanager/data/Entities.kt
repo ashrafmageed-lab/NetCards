@@ -15,6 +15,11 @@ enum class CardStatus {
     TRASH
 }
 
+data class CardPasswordValue(val cardStableId: String, val plaintext: String) {
+    override fun toString(): String =
+        "CardPasswordValue(cardStableId=$cardStableId, plaintext=[REDACTED])"
+}
+
 @Entity(
     tableName = "categories",
     indices = [Index(value = ["stableId"], unique = true)]
@@ -47,11 +52,6 @@ data class CategoryEntity(
         Index(value = ["issuedAt"])
     ]
 )
-data class CardPasswordValue(val cardStableId: String, val plaintext: String) {
-    override fun toString(): String =
-        "CardPasswordValue(cardStableId=$cardStableId, plaintext=[REDACTED])"
-}
-
 data class CardEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
