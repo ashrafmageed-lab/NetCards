@@ -96,9 +96,13 @@ class HomeViewModel @Inject constructor(
     fun undoDispense(context: Context, cardId: Long) {
         viewModelScope.launch {
             com.example.cardsmanager.share.HapticHelper.performClick(context)
-            repository.undoDispense(cardId)
-            _lastDispensedCard.value = null
-            _snackbarMessage.value = "تم استرجاع الكارت للمخزن بنجاح"
+            val restored = repository.undoDispense(cardId)
+            if (restored > 0) {
+                _lastDispensedCard.value = null
+                _snackbarMessage.value = "تم إلغاء الإخراج المحلي وإعادة الكارت للمخزون المحلي."
+            } else {
+                _snackbarMessage.value = "لم يتم تعديل الكارت؛ قد لا يكون في حالة إخراج محلي."
+            }
         }
     }
 
