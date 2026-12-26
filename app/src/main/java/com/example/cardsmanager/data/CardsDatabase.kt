@@ -126,7 +126,14 @@ abstract class CardsDatabase : RoomDatabase() {
                         check(cursor.getType(3) == Cursor.FIELD_TYPE_STRING) {
                             "Unexpected non-text password in pre-encryption Room database"
                         }
-                        val encryptedPassword = CardPasswordCrypto.encrypt(cursor.getString(3))
+                        val plaintextPassword = cursor.getString(3)
+                        val stableId = cursor.getString(8)
+                        val encryptedPassword = CardPasswordCrypto.encrypt(plaintextPassword, stableId)
+                        val verifiedPassword = CardPasswordCrypto.decrypt(encryptedPassword)
+                        check(
+                            verifiedPassword.cardStableId == stableId &&
+                                verifiedPassword.plaintext == plaintextPassword
+                        ) { "Card password verification failed during migration" }
                         val issuedAt: Long? = if (cursor.isNull(6)) null else cursor.getLong(6)
                         db.execSQL(
                             "INSERT INTO cards_encrypted " +
@@ -141,7 +148,7 @@ abstract class CardsDatabase : RoomDatabase() {
                                 cursor.getString(5),
                                 issuedAt,
                                 cursor.getLong(7),
-                                cursor.getString(8)
+                                stableId
                             )
                         )
                     }
@@ -170,13 +177,15 @@ abstract class CardsDatabase : RoomDatabase() {
                     "Card count changed after encrypted table replacement"
                 }
 
-                db.query("SELECT password FROM cards").use { cursor ->
+                db.query("SELECT stableId, password FROM cards").use { cursor ->
                     while (cursor.moveToNext()) {
-                        check(cursor.getType(0) == Cursor.FIELD_TYPE_BLOB) {
+                        check(cursor.getType(1) == Cursor.FIELD_TYPE_BLOB) {
                             "A card password remained outside encrypted BLOB storage"
                         }
-                        // Authenticated decryption here validates every newly written envelope.
-                        CardPasswordCrypto.decrypt(cursor.getBlob(0))
+                        val decoded = CardPasswordCrypto.decrypt(cursor.getBlob(1))
+                        check(decoded.cardStableId == cursor.getString(0)) {
+                            "Encrypted card password is bound to a different stable UUID"
+                        }
                     }
                 }
 
