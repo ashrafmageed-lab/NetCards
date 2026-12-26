@@ -251,7 +251,8 @@ class CardPasswordEncryptionRobolectricTest {
 
     @Test
     fun encryptedPortableBackupRestoresAcrossDifferentInstallationKeys() = kotlinx.coroutines.runBlocking {
-        val keyA = SecretKeySpec(ByteArray(32) { index -> (index + 1).toByte() }, "AES")
+        try {
+            val keyA = SecretKeySpec(ByteArray(32) { index -> (index + 1).toByte() }, "AES")
         val keyB = SecretKeySpec(ByteArray(32) { index -> (index + 65).toByte() }, "AES")
         val context = ApplicationProvider.getApplicationContext<Context>()
 
@@ -288,6 +289,8 @@ class CardPasswordEncryptionRobolectricTest {
             assertEquals("portable-secret", target.cardsDao().getAllCardsList().single().password)
         } finally {
             target.close()
+        }
+        } finally {
             TestCardPasswordKeys.reset()
         }
     }
