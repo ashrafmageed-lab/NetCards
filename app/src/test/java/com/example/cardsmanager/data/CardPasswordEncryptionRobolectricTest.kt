@@ -178,6 +178,69 @@ class CardPasswordEncryptionRobolectricTest {
         }
     }
 
+    @Test
+    fun ciphertextCannotBeMovedBetweenCardsWithDifferentStableUuids() {
+        TestCardPasswordKeys.install()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, CardsDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = database.cardsDao()
+            val categoryId = dao.insertCategory(CategoryEntity(name = "AAD binding"))
+            val first = CardEntity(categoryId = categoryId, name = "first", password = "first-secret")
+            val second = CardEntity(categoryId = categoryId, name = "second", password = "second-secret")
+            val firstId = dao.insertCard(first)
+            val secondId = dao.insertCard(second)
+            var firstCiphertext = ByteArray(0)
+            database.openHelper.writableDatabase.query(
+                "SELECT password FROM cards WHERE id = $firstId"
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                firstCiphertext = cursor.getBlob(0)
+            }
+
+            database.openHelper.writableDatabase.execSQL(
+                "UPDATE cards SET password = ? WHERE id = ?",
+                arrayOf(firstCiphertext, secondId)
+            )
+            val moved = dao.getCardByStableId(second.stableId)!!
+            var rejected = false
+            try {
+                moved.password
+            } catch (_: IllegalStateException) {
+                rejected = true
+            }
+            assertTrue(rejected)
+        } finally {
+            database.close()
+            TestCardPasswordKeys.reset()
+        }
+    }
+
+    @Test
+    fun ciphertextIsRandomizedAndTamperingIsRejected() {
+        TestCardPasswordKeys.install()
+        try {
+            val stableId = UUID.randomUUID().toString()
+            val first = CardPasswordCrypto.encrypt("same-password", stableId)
+            val second = CardPasswordCrypto.encrypt("same-password", stableId)
+            assertFalse(first.contentEquals(second))
+            assertEquals("same-password", CardPasswordCrypto.decrypt(first).plaintext)
+
+            first[first.lastIndex] = (first[first.lastIndex].toInt() xor 0x01).toByte()
+            var rejected = false
+            try {
+                CardPasswordCrypto.decrypt(first)
+            } catch (_: SecurityException) {
+                rejected = true
+            }
+            assertTrue(rejected)
+        } finally {
+            TestCardPasswordKeys.reset()
+        }
+    }
+
     private fun createV2Database(context: Context, name: String): java.io.File {
         val file = context.getDatabasePath(name)
         file.parentFile?.mkdirs()
