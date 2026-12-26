@@ -1,6 +1,7 @@
 package com.example.cardsmanager.data
 
 import android.content.Context
+import android.database.Cursor
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -15,7 +16,7 @@ import java.util.UUID
         CardEntity::class,
         BackupImportReceiptEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class CardsDatabase : RoomDatabase() {
@@ -90,6 +91,103 @@ abstract class CardsDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Encrypts every existing plaintext card password and rebuilds only the
+         * cards table. Room executes migrations transactionally; any encryption,
+         * copy, or validation failure must roll the complete migration back.
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val countBefore = db.query("SELECT COUNT(*) FROM cards").use { cursor ->
+                    check(cursor.moveToFirst())
+                    cursor.getLong(0)
+                }
+
+                db.execSQL(
+                    "CREATE TABLE cards_encrypted (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "categoryId INTEGER NOT NULL, " +
+                        "name TEXT NOT NULL COLLATE NOCASE, " +
+                        "password BLOB NOT NULL, " +
+                        "plan TEXT NOT NULL, " +
+                        "status TEXT NOT NULL, " +
+                        "issuedAt INTEGER, " +
+                        "createdAt INTEGER NOT NULL, " +
+                        "stableId TEXT NOT NULL DEFAULT '', " +
+                        "FOREIGN KEY(categoryId) REFERENCES categories(id) " +
+                        "ON UPDATE NO ACTION ON DELETE CASCADE)"
+                )
+
+                db.query(
+                    "SELECT id, categoryId, name, password, plan, status, issuedAt, createdAt, stableId " +
+                        "FROM cards ORDER BY id ASC"
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        check(cursor.getType(3) == Cursor.FIELD_TYPE_STRING) {
+                            "Unexpected non-text password in pre-encryption Room database"
+                        }
+                        val encryptedPassword = CardPasswordCrypto.encrypt(cursor.getString(3))
+                        val issuedAt: Long? = if (cursor.isNull(6)) null else cursor.getLong(6)
+                        db.execSQL(
+                            "INSERT INTO cards_encrypted " +
+                                "(id, categoryId, name, password, plan, status, issuedAt, createdAt, stableId) " +
+                                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            arrayOf(
+                                cursor.getLong(0),
+                                cursor.getLong(1),
+                                cursor.getString(2),
+                                encryptedPassword,
+                                cursor.getString(4),
+                                cursor.getString(5),
+                                issuedAt,
+                                cursor.getLong(7),
+                                cursor.getString(8)
+                            )
+                        )
+                    }
+                }
+
+                val encryptedCount = db.query("SELECT COUNT(*) FROM cards_encrypted").use { cursor ->
+                    check(cursor.moveToFirst())
+                    cursor.getLong(0)
+                }
+                check(countBefore == encryptedCount) {
+                    "Card count changed while encrypting existing inventory"
+                }
+
+                db.execSQL("DROP TABLE cards")
+                db.execSQL("ALTER TABLE cards_encrypted RENAME TO cards")
+                db.execSQL("CREATE UNIQUE INDEX index_cards_stableId ON cards(stableId)")
+                db.execSQL("CREATE UNIQUE INDEX index_cards_categoryId_name ON cards(categoryId, name)")
+                db.execSQL("CREATE INDEX index_cards_categoryId_status ON cards(categoryId, status)")
+                db.execSQL("CREATE INDEX index_cards_issuedAt ON cards(issuedAt)")
+
+                val countAfter = db.query("SELECT COUNT(*) FROM cards").use { cursor ->
+                    check(cursor.moveToFirst())
+                    cursor.getLong(0)
+                }
+                check(countBefore == countAfter) {
+                    "Card count changed after encrypted table replacement"
+                }
+
+                db.query("SELECT password FROM cards").use { cursor ->
+                    while (cursor.moveToNext()) {
+                        check(cursor.getType(0) == Cursor.FIELD_TYPE_BLOB) {
+                            "A card password remained outside encrypted BLOB storage"
+                        }
+                        // Authenticated decryption here validates every newly written envelope.
+                        CardPasswordCrypto.decrypt(cursor.getBlob(0))
+                    }
+                }
+
+                db.query("PRAGMA foreign_key_check").use { cursor ->
+                    check(!cursor.moveToFirst()) {
+                        "Foreign key violation after card-password encryption migration"
+                    }
+                }
+            }
+        }
+
         @Volatile
         private var INSTANCE: CardsDatabase? = null
 
@@ -100,7 +198,7 @@ abstract class CardsDatabase : RoomDatabase() {
                     CardsDatabase::class.java,
                     "hotspot_cards.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .addCallback(CardsDatabaseCallback())
                     .build()
                 INSTANCE = instance
