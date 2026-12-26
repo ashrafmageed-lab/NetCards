@@ -53,7 +53,7 @@ data class CardEntity(
     @ColumnInfo(collate = ColumnInfo.NOCASE)
     val name: String,
     @ColumnInfo(typeAffinity = ColumnInfo.BLOB)
-    @TypeConverters(CardPasswordConverters::class)
+    @field:TypeConverters(CardPasswordConverters::class)
     val password: String,
     val plan: String = "",
     val status: String = CardStatus.AVAILABLE.name,
