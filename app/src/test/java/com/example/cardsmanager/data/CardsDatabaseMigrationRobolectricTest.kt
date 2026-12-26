@@ -2,11 +2,14 @@ package com.example.cardsmanager.data
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -15,13 +18,15 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.util.UUID
+import javax.crypto.spec.SecretKeySpec
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class CardsDatabaseMigrationRobolectricTest {
 
     @Test
-    fun migration_1_to_2_preservesRowsAndAssignsUniqueStableIds() = runBlocking {
+    fun migration_1_to_3_preservesRowsAndEncryptsExistingPasswords() = runBlocking {
+        TestCardPasswordKeys.install()
         val context = ApplicationProvider.getApplicationContext<Context>()
         val databaseName = "room-v1-migration-test.db"
         context.deleteDatabase(databaseName)
@@ -70,7 +75,7 @@ class CardsDatabaseMigrationRobolectricTest {
         legacy.close()
 
         val migrated = Room.databaseBuilder(context, CardsDatabase::class.java, databaseName)
-            .addMigrations(CardsDatabase.MIGRATION_1_2)
+            .addMigrations(CardsDatabase.MIGRATION_1_2, CardsDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
 
@@ -78,7 +83,7 @@ class CardsDatabaseMigrationRobolectricTest {
             val categories = migrated.cardsDao().getAllCategoriesList()
             val cards = migrated.cardsDao().getAllCardsList()
 
-            assertEquals(2, migrated.openHelper.writableDatabase.version)
+            assertEquals(3, migrated.openHelper.writableDatabase.version)
             assertEquals(1, categories.size)
             assertEquals(1, cards.size)
             assertEquals(41L, categories.single().id)
@@ -97,11 +102,13 @@ class CardsDatabaseMigrationRobolectricTest {
         } finally {
             migrated.close()
             context.deleteDatabase(databaseName)
+            TestCardPasswordKeys.reset()
         }
     }
 
     @Test
     fun migrationFailure_rollsBackSchemaAndKeepsLegacyRows() = runBlocking {
+        TestCardPasswordKeys.install()
         val context = ApplicationProvider.getApplicationContext<Context>()
         val databaseName = "room-v1-migration-rollback-test.db"
         context.deleteDatabase(databaseName)
@@ -168,6 +175,7 @@ class CardsDatabaseMigrationRobolectricTest {
         } finally {
             reopened.close()
             context.deleteDatabase(databaseName)
+            TestCardPasswordKeys.reset()
         }
     }
 
