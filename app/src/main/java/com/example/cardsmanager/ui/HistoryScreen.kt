@@ -65,6 +65,7 @@ fun HistoryScreen(
     val selectedFilterId by viewModel.selectedCategoryFilter.collectAsState()
 
     var cardToDelete by remember { mutableStateOf<CardEntity?>(null) }
+    var cardToUndo by remember { mutableStateOf<CardEntity?>(null) }
 
     Box(
         modifier = modifier
@@ -155,7 +156,7 @@ fun HistoryScreen(
                         card = card,
                         categoryName = catName,
                         onUndo = {
-                            viewModel.undoDispense(card.id)
+                            cardToUndo = card
                         },
                         onDelete = {
                             cardToDelete = card
@@ -168,6 +169,19 @@ fun HistoryScreen(
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
+    }
+
+    if (cardToUndo != null) {
+        ConfirmDialog(
+            title = "تأكيد إلغاء الإخراج المحلي",
+            message = "سيعود الكارت إلى المخزون المحلي في هذا الجهاز فقط. هذا الإجراء لا يلغي أي طلب أو تسليم تم عبر WhatsApp.",
+            confirmText = "إعادة للمخزون المحلي",
+            onConfirm = {
+                viewModel.undoDispense(cardToUndo!!.id)
+                cardToUndo = null
+            },
+            onDismiss = { cardToUndo = null }
+        )
     }
 
     if (cardToDelete != null) {
@@ -263,7 +277,7 @@ fun IssuedCardHistoryRow(
                     IconButton(onClick = onUndo) {
                         Icon(
                             Icons.AutoMirrored.Filled.Undo,
-                            contentDescription = "تراجع عن السحب",
+                            contentDescription = "إلغاء الإخراج المحلي",
                             tint = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.size(20.dp)
                         )
