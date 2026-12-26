@@ -81,6 +81,7 @@ data class CardEntity(
     val isIssued: Boolean get() = status == CardStatus.ISSUED.name
     val isTrash: Boolean get() = status == CardStatus.TRASH.name
 
+    @Ignore
     constructor(
         id: Long = 0,
         categoryId: Long,
