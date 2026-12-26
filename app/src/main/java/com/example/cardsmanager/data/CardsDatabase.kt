@@ -4,22 +4,84 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.CoroutineScope
+import java.util.UUID
 
 @Database(
     entities = [
         CategoryEntity::class,
         CardEntity::class
     ],
-    version = 1,
-    exportSchema = false
+    version = 2,
+    exportSchema = true
 )
 abstract class CardsDatabase : RoomDatabase() {
 
     abstract fun cardsDao(): CardsDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val categoryCountBefore = db.query("SELECT COUNT(*) FROM categories").use { cursor ->
+                    check(cursor.moveToFirst())
+                    cursor.getInt(0)
+                }
+                val cardCountBefore = db.query("SELECT COUNT(*) FROM cards").use { cursor ->
+                    check(cursor.moveToFirst())
+                    cursor.getInt(0)
+                }
+
+                db.execSQL("ALTER TABLE categories ADD COLUMN stableId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE cards ADD COLUMN stableId TEXT NOT NULL DEFAULT ''")
+
+                db.query("SELECT id FROM categories").use { cursor ->
+                    while (cursor.moveToNext()) {
+                        db.execSQL(
+                            "UPDATE categories SET stableId = ? WHERE id = ?",
+                            arrayOf(UUID.randomUUID().toString().lowercase(), cursor.getLong(0))
+                        )
+                    }
+                }
+                db.query("SELECT id FROM cards").use { cursor ->
+                    while (cursor.moveToNext()) {
+                        db.execSQL(
+                            "UPDATE cards SET stableId = ? WHERE id = ?",
+                            arrayOf(UUID.randomUUID().toString().lowercase(), cursor.getLong(0))
+                        )
+                    }
+                }
+
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_categories_stableId ON categories(stableId)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_cards_stableId ON cards(stableId)")
+
+                val categoryCountAfter = db.query("SELECT COUNT(*) FROM categories").use { cursor ->
+                    check(cursor.moveToFirst())
+                    cursor.getInt(0)
+                }
+                val cardCountAfter = db.query("SELECT COUNT(*) FROM cards").use { cursor ->
+                    check(cursor.moveToFirst())
+                    cursor.getInt(0)
+                }
+                check(categoryCountBefore == categoryCountAfter) { "Category rows changed during migration" }
+                check(cardCountBefore == cardCountAfter) { "Card rows changed during migration" }
+
+                val invalidStableIds = db.query(
+                    "SELECT (SELECT COUNT(*) FROM categories WHERE stableId = '') + " +
+                        "(SELECT COUNT(*) FROM cards WHERE stableId = '')"
+                ).use { cursor ->
+                    check(cursor.moveToFirst())
+                    cursor.getInt(0)
+                }
+                check(invalidStableIds == 0) { "Stable ID migration produced empty IDs" }
+
+                db.query("PRAGMA foreign_key_check").use { cursor ->
+                    check(!cursor.moveToFirst()) { "Foreign key violation after stable ID migration" }
+                }
+            }
+        }
+
         @Volatile
         private var INSTANCE: CardsDatabase? = null
 
@@ -30,6 +92,7 @@ abstract class CardsDatabase : RoomDatabase() {
                     CardsDatabase::class.java,
                     "hotspot_cards.db"
                 )
+                    .addMigrations(MIGRATION_1_2)
                     .addCallback(CardsDatabaseCallback())
                     .build()
                 INSTANCE = instance
