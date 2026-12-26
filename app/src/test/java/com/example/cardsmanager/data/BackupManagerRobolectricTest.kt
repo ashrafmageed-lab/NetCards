@@ -199,7 +199,7 @@ class BackupManagerRobolectricTest {
 
     @Test
     fun malformedEncryptedEnvelope_isNotTreatedAsLegacyPlaintext() = runBlocking {
-        val malformed = """{"format":"netcards-encrypted-backup","version":99,"app":"HotspotCardsManager","version":2}"""
+        val malformed = """{"format":"netcards-encrypted-backup","version":99,"app":"HotspotCardsManager"}"""
         val result = BackupManager.restoreBackupJson(dao, malformed, allowLegacyPlaintext = true)
         assertTrue(result.isFailure)
         assertTrue(dao.getAllCategoriesList().isEmpty())
