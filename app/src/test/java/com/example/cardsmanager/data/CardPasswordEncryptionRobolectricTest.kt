@@ -1,0 +1,145 @@
+package com.example.cardsmanager.data
+
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.util.UUID
+import javax.crypto.spec.SecretKeySpec
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class CardPasswordEncryptionRobolectricTest {
+
+    @Test
+    fun migration_2_to_3_encryptsPasswordsAndPreservesRows() {
+        TestCardPasswordKeys.install()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "password-encryption-migration.db"
+        context.deleteDatabase(name)
+        val file = createV2Database(context, name)
+        val database = Room.databaseBuilder(context, CardsDatabase::class.java, name)
+            .addMigrations(CardsDatabase.MIGRATION_2_3)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val cards = database.cardsDao().getAllCardsList().associateBy { it.id }
+            assertEquals(3, database.openHelper.writableDatabase.version)
+            assertEquals(2, cards.size)
+            assertEquals("legacy-secret-a", cards.getValue(91L).password)
+            assertEquals("legacy-secret-b", cards.getValue(92L).password)
+            assertEquals(CardStatus.ISSUED.name, cards.getValue(92L).status)
+            assertEquals(2_000L, cards.getValue(92L).issuedAt)
+            database.close()
+
+            val raw = SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+            try {
+                var affinity = ""
+                raw.rawQuery("PRAGMA table_info(cards)", null).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        if (cursor.getString(1) == "password") affinity = cursor.getString(2)
+                    }
+                }
+                assertEquals("BLOB", affinity)
+                raw.rawQuery("SELECT password FROM cards WHERE id = 91", null).use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals(Cursor.FIELD_TYPE_BLOB, cursor.getType(0))
+                    val encrypted = cursor.getBlob(0)
+                    assertFalse(String(encrypted, Charsets.UTF_8).contains("legacy-secret-a"))
+                    assertEquals("legacy-secret-a", CardPasswordCrypto.decrypt(encrypted))
+                }
+                raw.rawQuery("PRAGMA foreign_key_check", null).use { cursor ->
+                    assertFalse(cursor.moveToFirst())
+                }
+            } finally {
+                raw.close()
+            }
+        } finally {
+            if (database.isOpen) database.close()
+            context.deleteDatabase(name)
+            TestCardPasswordKeys.reset()
+        }
+    }
+
+    @Test
+    fun migrationFailure_rollsBackAndRetainsOriginalPlaintextRows() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "password-encryption-rollback.db"
+        context.deleteDatabase(name)
+        val file = createV2Database(context, name)
+        var calls = 0
+        val key = SecretKeySpec(ByteArray(32) { index -> (index + 1).toByte() }, "AES")
+        CardPasswordCrypto.setKeyProviderForTests {
+            calls++
+            if (calls > 1) throw IllegalStateException("injected migration failure")
+            key
+        }
+
+        val database = Room.databaseBuilder(context, CardsDatabase::class.java, name)
+            .addMigrations(CardsDatabase.MIGRATION_2_3)
+            .allowMainThreadQueries()
+            .build()
+        var failed = false
+        try {
+            database.cardsDao().getAllCardsList()
+        } catch (_: Exception) {
+            failed = true
+        } finally {
+            database.close()
+        }
+
+        assertTrue(failed)
+        val raw = SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+        try {
+            assertEquals(2, raw.version)
+            var affinity = ""
+            raw.rawQuery("PRAGMA table_info(cards)", null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(1) == "password") affinity = cursor.getString(2)
+                }
+            }
+            assertEquals("TEXT", affinity)
+            raw.rawQuery("SELECT password FROM cards ORDER BY id", null).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("legacy-secret-a", cursor.getString(0))
+                assertTrue(cursor.moveToNext())
+                assertEquals("legacy-secret-b", cursor.getString(0))
+                assertFalse(cursor.moveToNext())
+            }
+        } finally {
+            raw.close()
+            context.deleteDatabase(name)
+            TestCardPasswordKeys.reset()
+        }
+    }
+
+    private fun createV2Database(context: Context, name: String): java.io.File {
+        val file = context.getDatabasePath(name)
+        file.parentFile?.mkdirs()
+        val db = SQLiteDatabase.openOrCreateDatabase(file, null)
+        db.execSQL("CREATE TABLE categories (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, colorArgb INTEGER NOT NULL, sortOrder INTEGER NOT NULL, createdAt INTEGER NOT NULL, stableId TEXT NOT NULL DEFAULT '')")
+        db.execSQL("CREATE TABLE cards (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, categoryId INTEGER NOT NULL, name TEXT NOT NULL COLLATE NOCASE, password TEXT NOT NULL, plan TEXT NOT NULL, status TEXT NOT NULL, issuedAt INTEGER, createdAt INTEGER NOT NULL, stableId TEXT NOT NULL DEFAULT '', FOREIGN KEY(categoryId) REFERENCES categories(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+        db.execSQL("CREATE TABLE backup_import_receipts (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, fingerprint TEXT NOT NULL, importedAt INTEGER NOT NULL)")
+        db.execSQL("CREATE UNIQUE INDEX index_categories_stableId ON categories(stableId)")
+        db.execSQL("CREATE UNIQUE INDEX index_cards_stableId ON cards(stableId)")
+        db.execSQL("CREATE UNIQUE INDEX index_cards_categoryId_name ON cards(categoryId, name)")
+        db.execSQL("CREATE INDEX index_cards_categoryId_status ON cards(categoryId, status)")
+        db.execSQL("CREATE INDEX index_cards_issuedAt ON cards(issuedAt)")
+        db.execSQL("CREATE UNIQUE INDEX index_backup_import_receipts_fingerprint ON backup_import_receipts(fingerprint)")
+        db.execSQL("INSERT INTO categories (id,name,colorArgb,sortOrder,createdAt,stableId) VALUES (41,'Legacy category',1,7,1000,?)", arrayOf(UUID.randomUUID().toString().lowercase()))
+        db.execSQL("INSERT INTO cards (id,categoryId,name,password,plan,status,issuedAt,createdAt,stableId) VALUES (91,41,'legacy-user-a','legacy-secret-a','5GB','AVAILABLE',NULL,1500,?)", arrayOf(UUID.randomUUID().toString().lowercase()))
+        db.execSQL("INSERT INTO cards (id,categoryId,name,password,plan,status,issuedAt,createdAt,stableId) VALUES (92,41,'legacy-user-b','legacy-secret-b','5GB','ISSUED',2000,1600,?)", arrayOf(UUID.randomUUID().toString().lowercase()))
+        db.version = 2
+        db.close()
+        return file
+    }
+}
