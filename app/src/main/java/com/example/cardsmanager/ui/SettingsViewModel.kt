@@ -95,8 +95,12 @@ class SettingsViewModel @Inject constructor(
 
     fun clearAllData() {
         viewModelScope.launch {
-            repository.clearAllData()
-            _statusMessage.value = "تمت إعادة ضبط ومسح جميع البيانات بنجاح"
+            try {
+                repository.clearAllData()
+                _statusMessage.value = "تمت إعادة ضبط ومسح جميع البيانات بنجاح"
+            } catch (_: Exception) {
+                _statusMessage.value = "تعذر إكمال إعادة الضبط. لم يتم تأكيد نجاح العملية."
+            }
         }
     }
 }
