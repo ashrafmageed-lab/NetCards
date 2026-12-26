@@ -29,6 +29,9 @@ object CardPasswordCrypto {
     @Volatile
     private var keyProvider: () -> SecretKey = { getOrCreateAndroidKey() }
 
+    @Volatile
+    private var cachedAndroidKey: SecretKey? = null
+
     fun encrypt(plaintext: String): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, keyProvider())
@@ -78,8 +81,12 @@ object CardPasswordCrypto {
 
     @Synchronized
     private fun getOrCreateAndroidKey(): SecretKey {
+        cachedAndroidKey?.let { return it }
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let {
+            cachedAndroidKey = it
+            return it
+        }
 
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         val spec = KeyGenParameterSpec.Builder(
@@ -92,7 +99,7 @@ object CardPasswordCrypto {
             .setRandomizedEncryptionRequired(true)
             .build()
         generator.init(spec)
-        return generator.generateKey()
+        return generator.generateKey().also { cachedAndroidKey = it }
     }
 
     /**
