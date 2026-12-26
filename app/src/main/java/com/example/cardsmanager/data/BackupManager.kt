@@ -74,7 +74,8 @@ object BackupManager {
         return BackupCrypto.encrypt(payload, passphrase)
     }
 
-    fun isEncryptedBackup(jsonString: String): Boolean = BackupCrypto.isEncryptedBackup(jsonString)
+    fun isEncryptedBackup(jsonString: String): Boolean =
+        BackupCrypto.isEncryptedBackup(jsonString) || looksLikeEncryptedEnvelope(jsonString)
 
     private fun looksLikeEncryptedEnvelope(jsonString: String): Boolean = try {
         val root = JSONObject(jsonString)
