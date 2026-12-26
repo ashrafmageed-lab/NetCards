@@ -128,8 +128,25 @@ class CategoriesViewModel @Inject constructor(
 
     fun importBatchFromFile(context: Context, categoryId: Long, fileUri: Uri, replaceExisting: Boolean) {
         viewModelScope.launch {
-            val rawText = TextFiles.readTextFromUri(context, fileUri)
-            importBatch(categoryId, rawText, replaceExisting)
+            try {
+                val rawText = TextFiles.readTextFromUri(context, fileUri)
+                importBatch(categoryId, rawText, replaceExisting)
+            } catch (error: Exception) {
+                _importSummary.value = Pair(
+                    BatchImportSummary(
+                        importedCount = 0,
+                        duplicateSkippedCount = 0,
+                        totalProcessed = 0
+                    ),
+                    listOf(
+                        CardTextParser.InvalidLine(
+                            lineNumber = 0,
+                            rawContent = "",
+                            reason = error.message ?: "تعذر قراءة ملف الاستيراد"
+                        )
+                    )
+                )
+            }
         }
     }
 
