@@ -225,7 +225,7 @@ fun HomeScreen(
                     EmptyStateView(
                         icon = Icons.Default.Layers,
                         title = "لا توجد فئات حالياً",
-                        description = "أضف فئات شبكة الإنترنت لشحن كروتها وصرفها.",
+                        description = "أضف فئات شبكة الإنترنت لإدارة مخزون الكروت.",
                         actionButton = {
                             Button(onClick = onNavigateToCategories) {
                                 Text("إضافة فئة")
