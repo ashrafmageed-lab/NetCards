@@ -199,6 +199,9 @@ abstract class CardsDatabase : RoomDatabase() {
             }
         }
 
+        internal fun securityCallback(context: Context, databaseName: String): RoomDatabase.Callback =
+            CardsDatabaseCallback(context.applicationContext, databaseName)
+
         @Volatile
         private var INSTANCE: CardsDatabase? = null
 
@@ -210,7 +213,7 @@ abstract class CardsDatabase : RoomDatabase() {
                     "hotspot_cards.db"
                 )
                     .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
-                    .addCallback(CardsDatabaseCallback(context.applicationContext))
+                    .addCallback(securityCallback(context, "hotspot_cards.db"))
                     .build()
                 INSTANCE = instance
                 instance
@@ -218,7 +221,8 @@ abstract class CardsDatabase : RoomDatabase() {
         }
 
         private class CardsDatabaseCallback(
-            private val context: Context
+            private val context: Context,
+            databaseName: String
         ) : RoomDatabase.Callback() {
             override fun onOpen(db: SupportSQLiteDatabase) {
                 super.onOpen(db)
@@ -229,7 +233,7 @@ abstract class CardsDatabase : RoomDatabase() {
                     "netcards_db_security_state",
                     Context.MODE_PRIVATE
                 )
-                val cleanupKey = "room_v3_plaintext_cleanup_complete"
+                val cleanupKey = "room_v3_plaintext_cleanup_complete:$databaseName"
                 if (!preferences.getBoolean(cleanupKey, false)) {
                     val cardCount = db.query("SELECT COUNT(*) FROM cards").use { cursor ->
                         check(cursor.moveToFirst())
