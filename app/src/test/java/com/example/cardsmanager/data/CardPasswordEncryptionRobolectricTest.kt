@@ -55,7 +55,7 @@ class CardPasswordEncryptionRobolectricTest {
                     assertEquals(Cursor.FIELD_TYPE_BLOB, cursor.getType(0))
                     val encrypted = cursor.getBlob(0)
                     assertFalse(String(encrypted, Charsets.UTF_8).contains("legacy-secret-a"))
-                    assertEquals("legacy-secret-a", CardPasswordCrypto.decrypt(encrypted))
+                    assertEquals("legacy-secret-a", CardPasswordCrypto.decrypt(encrypted).plaintext)
                 }
                 raw.rawQuery("PRAGMA foreign_key_check", null).use { cursor ->
                     assertFalse(cursor.moveToFirst())
