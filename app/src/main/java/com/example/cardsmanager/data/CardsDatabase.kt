@@ -50,27 +50,33 @@ abstract class CardsDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE categories ADD COLUMN stableId TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE cards ADD COLUMN stableId TEXT NOT NULL DEFAULT ''")
 
-                val categoryIds = mutableListOf<Long>()
-                db.query("SELECT id FROM categories").use { cursor ->
-                    while (cursor.moveToNext()) categoryIds += cursor.getLong(0)
-                }
-                categoryIds.forEach { id ->
-                    db.execSQL(
-                        "UPDATE categories SET stableId = ? WHERE id = ?",
-                        arrayOf(UUID.randomUUID().toString().lowercase(), id)
-                    )
-                }
+                // Assign stable UUIDs in bounded keyset batches. Close each cursor
+                // before issuing UPDATE statements so large legacy inventories do not
+                // require loading every row ID into memory during the migration.
+                fun assignStableIds(tableName: String) {
+                    require(tableName == "categories" || tableName == "cards")
+                    var lastId = Long.MIN_VALUE
+                    while (true) {
+                        val ids = mutableListOf<Long>()
+                        db.query(
+                            "SELECT id FROM $tableName WHERE id > ? ORDER BY id ASC LIMIT 256",
+                            arrayOf(lastId)
+                        ).use { cursor ->
+                            while (cursor.moveToNext()) ids += cursor.getLong(0)
+                        }
+                        if (ids.isEmpty()) break
 
-                val cardIds = mutableListOf<Long>()
-                db.query("SELECT id FROM cards").use { cursor ->
-                    while (cursor.moveToNext()) cardIds += cursor.getLong(0)
+                        for (id in ids) {
+                            db.execSQL(
+                                "UPDATE $tableName SET stableId = ? WHERE id = ?",
+                                arrayOf(UUID.randomUUID().toString().lowercase(), id)
+                            )
+                        }
+                        lastId = ids.last()
+                    }
                 }
-                cardIds.forEach { id ->
-                    db.execSQL(
-                        "UPDATE cards SET stableId = ? WHERE id = ?",
-                        arrayOf(UUID.randomUUID().toString().lowercase(), id)
-                    )
-                }
+                assignStableIds("categories")
+                assignStableIds("cards")
 
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_categories_stableId ON categories(stableId)")
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_cards_stableId ON cards(stableId)")
