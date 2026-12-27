@@ -211,9 +211,9 @@ class SettingsRepository internal constructor(
     }
 
     private fun recordPinFailureLocked() {
-        val failures = (
-            prefs.getInt(KEY_PIN_FAILED_ATTEMPTS, 0) + 1
-        ).coerceAtMost(PIN_MAX_FAILED_ATTEMPTS)
+        val previousFailures = prefs.getInt(KEY_PIN_FAILED_ATTEMPTS, 0)
+            .coerceIn(0, PIN_MAX_FAILED_ATTEMPTS)
+        val failures = (previousFailures + 1).coerceAtMost(PIN_MAX_FAILED_ATTEMPTS)
         val duration = if (failures >= PIN_LOCKOUT_THRESHOLD) {
             pinLockoutDurationMillis(failures)
         } else {
