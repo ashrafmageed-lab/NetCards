@@ -633,7 +633,7 @@ fun CategoryDetailView(
                 )
             }
         } else {
-            items(cards) { card ->
+            items(cards, key = { it.id }) { card ->
                 CardDetailRow(
                     card = card,
                     onDelete = { onDeleteCard(card) }
