@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Base64
 import com.example.cardsmanager.domain.MessageTemplate
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
@@ -37,26 +38,41 @@ private class AndroidPinAttemptTimeSource(
 
 class SettingsRepository internal constructor(
     context: Context,
-    private val pinAttemptTimeSource: PinAttemptTimeSource = AndroidPinAttemptTimeSource(context)
+    private val pinAttemptTimeSource: PinAttemptTimeSource = AndroidPinAttemptTimeSource(context),
+    private val pinAttemptStateMac: PinAttemptStateMac = AndroidKeystorePinAttemptStateMac()
 ) {
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences("hotspot_cards_prefs", Context.MODE_PRIVATE)
 
-    // A process-local fallback keeps verification fail-closed if SharedPreferences cannot commit.
+    // Process-local fail-closed fallback is used only when authenticated persistence is unavailable.
     private var fallbackLockoutUntilElapsedMs: Long = 0L
+
+    private data class PinAttemptState(
+        val failedAttempts: Int,
+        val lockoutUntilElapsedMs: Long,
+        val bootCount: Int,
+        val sequence: Long
+    )
 
     companion object {
         private const val KEY_MESSAGE_TEMPLATE = "message_template"
         private const val KEY_LOW_STOCK_THRESHOLD = "low_stock_threshold"
-        private const val KEY_THEME_MODE = "theme_mode" // SYSTEM, LIGHT, DARK
+        private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_PIN_LOCK_ENABLED = "pin_lock_enabled"
         private const val KEY_SAVED_PIN = "saved_pin"
         private const val KEY_HAPTICS_ENABLED = "haptics_enabled"
 
-        private const val KEY_PIN_FAILED_ATTEMPTS = "pin_failed_attempts"
-        private const val KEY_PIN_LOCKOUT_UNTIL_ELAPSED = "pin_lockout_until_elapsed"
-        private const val KEY_PIN_LOCKOUT_BOOT_COUNT = "pin_lockout_boot_count"
+        // Legacy, unsigned TASK-0048 fields. Read once during migration, then removed atomically.
+        private const val LEGACY_KEY_PIN_FAILED_ATTEMPTS = "pin_failed_attempts"
+        private const val LEGACY_KEY_PIN_LOCKOUT_UNTIL_ELAPSED = "pin_lockout_until_elapsed"
+        private const val LEGACY_KEY_PIN_LOCKOUT_BOOT_COUNT = "pin_lockout_boot_count"
+
+        private const val KEY_PIN_ATTEMPT_RECORD = "pin_attempt_state_v1"
+        private const val KEY_PIN_ATTEMPT_MAC = "pin_attempt_state_mac_v1"
+        private const val PIN_ATTEMPT_RECORD_VERSION = 1
+        private const val PIN_ATTEMPT_RECORD_BYTES = 28
+
         private const val PIN_LOCKOUT_THRESHOLD = 5
         private const val PIN_MAX_FAILED_ATTEMPTS = 10
         private const val PIN_LOCKOUT_BASE_MS = 30_000L
@@ -120,15 +136,19 @@ class SettingsRepository internal constructor(
         if (pin.length != 4 || pin.any { !it.isDigit() }) return
 
         synchronized(prefs) {
-            val committed = prefs.edit()
-                .putString(KEY_SAVED_PIN, hashPin(pin))
-                .putInt(KEY_PIN_FAILED_ATTEMPTS, 0)
-                .putLong(KEY_PIN_LOCKOUT_UNTIL_ELAPSED, 0L)
-                .putInt(KEY_PIN_LOCKOUT_BOOT_COUNT, pinAttemptTimeSource.bootCount())
-                .commit()
+            val state = loadPinAttemptStateLocked()
+            val reset = state.copy(
+                failedAttempts = 0,
+                lockoutUntilElapsedMs = 0L,
+                bootCount = pinAttemptTimeSource.bootCount(),
+                sequence = nextSequence(state.sequence)
+            )
+            val hashedPin = hashPin(pin)
+            val committed = persistPinAttemptStateLocked(reset) { editor ->
+                editor.putString(KEY_SAVED_PIN, hashedPin)
+            }
             if (!committed) {
-                fallbackLockoutUntilElapsedMs =
-                    pinAttemptTimeSource.elapsedRealtimeMillis() + PIN_LOCKOUT_MAX_MS
+                armFallbackLockoutLocked()
                 throw IllegalStateException("تعذر حفظ إعدادات PIN بأمان")
             }
             fallbackLockoutUntilElapsedMs = 0L
@@ -158,7 +178,6 @@ class SettingsRepository internal constructor(
         }
 
         if (matches) {
-            // A valid PIN is accepted only if the persisted failure state can be cleared.
             if (isLegacyPin) {
                 setPin(input)
             } else if (!clearPinAttemptStateLocked()) {
@@ -209,68 +228,218 @@ class SettingsRepository internal constructor(
     private fun pinLockoutRemainingMillisLocked(): Long {
         val now = pinAttemptTimeSource.elapsedRealtimeMillis()
         val fallbackRemaining = (fallbackLockoutUntilElapsedMs - now).coerceAtLeast(0L)
-        val failures = prefs.getInt(KEY_PIN_FAILED_ATTEMPTS, 0)
-            .coerceIn(0, PIN_MAX_FAILED_ATTEMPTS)
-        if (failures < PIN_LOCKOUT_THRESHOLD) return fallbackRemaining
+        val state = loadPinAttemptStateLocked()
+        if (state.failedAttempts < PIN_LOCKOUT_THRESHOLD) return fallbackRemaining
 
         val currentBootCount = pinAttemptTimeSource.bootCount()
-        val savedBootCount = prefs.getInt(KEY_PIN_LOCKOUT_BOOT_COUNT, currentBootCount)
-        if (savedBootCount != currentBootCount) {
-            // elapsedRealtime resets at reboot; re-arm the current tier instead of clearing it.
-            val duration = pinLockoutDurationMillis(failures)
-            val committed = prefs.edit()
-                .putLong(KEY_PIN_LOCKOUT_UNTIL_ELAPSED, now + duration)
-                .putInt(KEY_PIN_LOCKOUT_BOOT_COUNT, currentBootCount)
-                .commit()
-            if (!committed) {
-                fallbackLockoutUntilElapsedMs = now + PIN_LOCKOUT_MAX_MS
+        if (state.bootCount != currentBootCount) {
+            val duration = pinLockoutDurationMillis(state.failedAttempts)
+            val rearmed = state.copy(
+                lockoutUntilElapsedMs = safeAdd(now, duration),
+                bootCount = currentBootCount,
+                sequence = nextSequence(state.sequence)
+            )
+            if (!persistPinAttemptStateLocked(rearmed)) {
+                armFallbackLockoutLocked()
                 return PIN_LOCKOUT_MAX_MS
             }
             fallbackLockoutUntilElapsedMs = 0L
             return duration
         }
 
-        // Corrupt/stale elapsed deadlines must never create a lockout longer than the cap.
-        val storedRemaining = (
-            prefs.getLong(KEY_PIN_LOCKOUT_UNTIL_ELAPSED, 0L) - now
-        ).coerceIn(0L, PIN_LOCKOUT_MAX_MS)
+        val storedRemaining = (state.lockoutUntilElapsedMs - now)
+            .coerceIn(0L, PIN_LOCKOUT_MAX_MS)
         return maxOf(storedRemaining, fallbackRemaining)
     }
 
-    private fun recordPinFailureLocked() {
-        val previousFailures = prefs.getInt(KEY_PIN_FAILED_ATTEMPTS, 0)
-            .coerceIn(0, PIN_MAX_FAILED_ATTEMPTS)
-        val failures = (previousFailures + 1).coerceAtMost(PIN_MAX_FAILED_ATTEMPTS)
-        val duration = if (failures >= PIN_LOCKOUT_THRESHOLD) {
-            pinLockoutDurationMillis(failures)
-        } else {
-            0L
+    private fun loadPinAttemptStateLocked(): PinAttemptState {
+        val encodedRecord = try {
+            prefs.getString(KEY_PIN_ATTEMPT_RECORD, null)
+        } catch (_: Exception) {
+            null
         }
+        val encodedMac = try {
+            prefs.getString(KEY_PIN_ATTEMPT_MAC, null)
+        } catch (_: Exception) {
+            null
+        }
+        val keyExists = try {
+            pinAttemptStateMac.hasKey()
+        } catch (_: Exception) {
+            armFallbackLockoutLocked()
+            return failClosedState()
+        }
+
+        if (encodedRecord == null && encodedMac == null && !keyExists) {
+            // Migrate TASK-0048's unsigned state conservatively. An active legacy lockout
+            // is restarted at the maximum tier because its old deadline was not authenticated.
+            val legacyFailures = try {
+                prefs.getInt(LEGACY_KEY_PIN_FAILED_ATTEMPTS, 0)
+                    .coerceIn(0, PIN_MAX_FAILED_ATTEMPTS)
+            } catch (_: Exception) {
+                PIN_MAX_FAILED_ATTEMPTS
+            }
+            val now = pinAttemptTimeSource.elapsedRealtimeMillis()
+            val migrated = PinAttemptState(
+                failedAttempts = legacyFailures,
+                lockoutUntilElapsedMs = if (legacyFailures >= PIN_LOCKOUT_THRESHOLD) {
+                    safeAdd(now, PIN_LOCKOUT_MAX_MS)
+                } else {
+                    0L
+                },
+                bootCount = pinAttemptTimeSource.bootCount(),
+                sequence = 1L
+            )
+            if (persistPinAttemptStateLocked(migrated)) {
+                fallbackLockoutUntilElapsedMs = 0L
+            } else {
+                armFallbackLockoutLocked()
+            }
+            return migrated
+        }
+
+        if (encodedRecord == null || encodedMac == null || !keyExists) {
+            return failClosedState()
+        }
+
+        return try {
+            val payload = Base64.decode(encodedRecord, Base64.NO_WRAP)
+            val signature = Base64.decode(encodedMac, Base64.NO_WRAP)
+            if (payload.size != PIN_ATTEMPT_RECORD_BYTES ||
+                !pinAttemptStateMac.verify(payload, signature)
+            ) {
+                failClosedState()
+            } else {
+                decodePinAttemptState(payload) ?: failClosedState()
+            }
+        } catch (_: Exception) {
+            failClosedState()
+        }
+    }
+
+    private fun failClosedState(): PinAttemptState {
         val now = pinAttemptTimeSource.elapsedRealtimeMillis()
-        val committed = prefs.edit()
-            .putInt(KEY_PIN_FAILED_ATTEMPTS, failures)
-            .putLong(KEY_PIN_LOCKOUT_UNTIL_ELAPSED, if (duration > 0L) now + duration else 0L)
-            .putInt(KEY_PIN_LOCKOUT_BOOT_COUNT, pinAttemptTimeSource.bootCount())
-            .commit()
-        if (!committed && duration > 0L) {
-            fallbackLockoutUntilElapsedMs = now + PIN_LOCKOUT_MAX_MS
+        val state = PinAttemptState(
+            failedAttempts = PIN_MAX_FAILED_ATTEMPTS,
+            lockoutUntilElapsedMs = safeAdd(now, PIN_LOCKOUT_MAX_MS),
+            bootCount = pinAttemptTimeSource.bootCount(),
+            sequence = 1L
+        )
+        if (persistPinAttemptStateLocked(state)) {
+            fallbackLockoutUntilElapsedMs = 0L
+        } else {
+            armFallbackLockoutLocked()
+        }
+        return state
+    }
+
+    private fun encodePinAttemptState(state: PinAttemptState): ByteArray =
+        ByteBuffer.allocate(PIN_ATTEMPT_RECORD_BYTES)
+            .putInt(PIN_ATTEMPT_RECORD_VERSION)
+            .putInt(state.failedAttempts)
+            .putLong(state.lockoutUntilElapsedMs)
+            .putInt(state.bootCount)
+            .putLong(state.sequence)
+            .array()
+
+    private fun decodePinAttemptState(payload: ByteArray): PinAttemptState? {
+        if (payload.size != PIN_ATTEMPT_RECORD_BYTES) return null
+        return try {
+            val buffer = ByteBuffer.wrap(payload)
+            if (buffer.int != PIN_ATTEMPT_RECORD_VERSION) return null
+            val failures = buffer.int
+            val deadline = buffer.long
+            val bootCount = buffer.int
+            val sequence = buffer.long
+            if (failures !in 0..PIN_MAX_FAILED_ATTEMPTS ||
+                deadline < 0L ||
+                bootCount < -1 ||
+                sequence < 1L ||
+                (failures < PIN_LOCKOUT_THRESHOLD && deadline != 0L)
+            ) {
+                null
+            } else {
+                PinAttemptState(failures, deadline, bootCount, sequence)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun persistPinAttemptStateLocked(
+        state: PinAttemptState,
+        updateEditor: (SharedPreferences.Editor) -> Unit = {}
+    ): Boolean {
+        val payload = encodePinAttemptState(state)
+        val signature = try {
+            pinAttemptStateMac.sign(payload)
+        } catch (_: Exception) {
+            return false
+        }
+        return try {
+            val editor = prefs.edit()
+            updateEditor(editor)
+            editor.putString(KEY_PIN_ATTEMPT_RECORD, Base64.encodeToString(payload, Base64.NO_WRAP))
+                .putString(KEY_PIN_ATTEMPT_MAC, Base64.encodeToString(signature, Base64.NO_WRAP))
+                .remove(LEGACY_KEY_PIN_FAILED_ATTEMPTS)
+                .remove(LEGACY_KEY_PIN_LOCKOUT_UNTIL_ELAPSED)
+                .remove(LEGACY_KEY_PIN_LOCKOUT_BOOT_COUNT)
+                .commit()
+        } catch (_: Exception) {
+            false
+        } finally {
+            signature.fill(0)
+        }
+    }
+
+    private fun recordPinFailureLocked() {
+        val previous = loadPinAttemptStateLocked()
+        val failures = (previous.failedAttempts + 1).coerceAtMost(PIN_MAX_FAILED_ATTEMPTS)
+        val now = pinAttemptTimeSource.elapsedRealtimeMillis()
+        val duration = pinLockoutDurationMillis(failures)
+        val updated = previous.copy(
+            failedAttempts = failures,
+            lockoutUntilElapsedMs = if (duration > 0L) safeAdd(now, duration) else 0L,
+            bootCount = pinAttemptTimeSource.bootCount(),
+            sequence = nextSequence(previous.sequence)
+        )
+        if (!persistPinAttemptStateLocked(updated)) {
+            // A failed commit must not silently discard even a pre-threshold failed attempt.
+            armFallbackLockoutLocked()
+        } else {
+            fallbackLockoutUntilElapsedMs = 0L
         }
     }
 
     private fun clearPinAttemptStateLocked(): Boolean {
-        val committed = prefs.edit()
-            .putInt(KEY_PIN_FAILED_ATTEMPTS, 0)
-            .putLong(KEY_PIN_LOCKOUT_UNTIL_ELAPSED, 0L)
-            .putInt(KEY_PIN_LOCKOUT_BOOT_COUNT, pinAttemptTimeSource.bootCount())
-            .commit()
+        val previous = loadPinAttemptStateLocked()
+        val cleared = previous.copy(
+            failedAttempts = 0,
+            lockoutUntilElapsedMs = 0L,
+            bootCount = pinAttemptTimeSource.bootCount(),
+            sequence = nextSequence(previous.sequence)
+        )
+        val committed = persistPinAttemptStateLocked(cleared)
         if (committed) {
             fallbackLockoutUntilElapsedMs = 0L
         } else {
-            fallbackLockoutUntilElapsedMs =
-                pinAttemptTimeSource.elapsedRealtimeMillis() + PIN_LOCKOUT_MAX_MS
+            armFallbackLockoutLocked()
         }
         return committed
     }
+
+    private fun armFallbackLockoutLocked() {
+        fallbackLockoutUntilElapsedMs = safeAdd(
+            pinAttemptTimeSource.elapsedRealtimeMillis(),
+            PIN_LOCKOUT_MAX_MS
+        )
+    }
+
+    private fun safeAdd(value: Long, increment: Long): Long =
+        if (value > Long.MAX_VALUE - increment) Long.MAX_VALUE else value + increment
+
+    private fun nextSequence(value: Long): Long =
+        if (value == Long.MAX_VALUE) Long.MAX_VALUE else value + 1L
 
     private fun pinLockoutDurationMillis(failures: Int): Long {
         if (failures < PIN_LOCKOUT_THRESHOLD) return 0L
