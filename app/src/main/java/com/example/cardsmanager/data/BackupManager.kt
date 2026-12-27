@@ -11,7 +11,8 @@ object BackupManager {
     private const val PAYLOAD_VERSION = 3
     private const val LEGACY_VERSION = 2
     private const val MAX_PAYLOAD_BYTES = 10 * 1024 * 1024
-    private const val MAX_ENVELOPE_BYTES = 14 * 1024 * 1024
+    const val MAX_ENVELOPE_CHARS = 14 * 1024 * 1024
+    private const val MAX_ENVELOPE_BYTES = MAX_ENVELOPE_CHARS
     private const val MAX_CATEGORIES = 5_000
     private const val MAX_CARDS = 100_000
     private const val ENCRYPTED_FORMAT = "netcards-encrypted-backup"
@@ -74,8 +75,12 @@ object BackupManager {
         return BackupCrypto.encrypt(payload, passphrase)
     }
 
-    fun isEncryptedBackup(jsonString: String): Boolean =
-        BackupCrypto.isEncryptedBackup(jsonString) || looksLikeEncryptedEnvelope(jsonString)
+    fun isEncryptedBackup(jsonString: String): Boolean {
+        // This classifier is also called for pasted text. Reject oversized input before
+        // JSONObject parsing; callers must perform the check off the main thread.
+        if (jsonString.length > MAX_ENVELOPE_CHARS) return false
+        return BackupCrypto.isEncryptedBackup(jsonString) || looksLikeEncryptedEnvelope(jsonString)
+    }
 
     private fun looksLikeEncryptedEnvelope(jsonString: String): Boolean = try {
         val root = JSONObject(jsonString)
