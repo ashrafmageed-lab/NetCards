@@ -105,6 +105,7 @@ fun CardsApp() {
         PinLockScreen(
             mode = PinMode.UNLOCK,
             verifyPinAgainst = { settingsViewModel.verifyPin(it) },
+            getPinLockoutRemainingSeconds = settingsViewModel::getPinLockoutRemainingSeconds,
             onPinSuccess = { isAppUnlocked = true }
         )
         return
