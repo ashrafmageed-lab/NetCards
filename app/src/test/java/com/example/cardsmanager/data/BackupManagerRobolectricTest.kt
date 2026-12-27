@@ -333,4 +333,15 @@ class BackupManagerRobolectricTest {
         assertTrue(result.isFailure)
         assertTrue(dao.getAllCategoriesList().isEmpty())
     }
+
+
+    @Test
+    fun pastedBackupClassification_rejectsOversizedEnvelopeBeforeJsonParsing() {
+        val oversized = " ".repeat(BackupManager.MAX_ENVELOPE_CHARS + 1)
+        assertFalse(BackupManager.isEncryptedBackup(oversized))
+
+        val malformedEncryptedEnvelope =
+            """{"format":"netcards-encrypted-backup","version":999}"""
+        assertTrue(BackupManager.isEncryptedBackup(malformedEncryptedEnvelope))
+    }
 }
