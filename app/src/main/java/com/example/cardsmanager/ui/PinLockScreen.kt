@@ -29,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +50,7 @@ import com.example.cardsmanager.share.HapticHelper
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.PrimaryBlue
 import com.example.ui.theme.SuccessGreen
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -64,6 +66,7 @@ fun PinLockScreen(
     onPinSuccess: suspend (pin: String) -> Unit,
     onCancel: (() -> Unit)? = null,
     verifyPinAgainst: (suspend (String) -> Boolean)? = null,
+    getPinLockoutRemainingSeconds: (suspend () -> Long)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -71,12 +74,33 @@ fun PinLockScreen(
     var enteredPin by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isProcessing by remember { mutableStateOf(false) }
+    var lockoutRemainingSeconds by remember { mutableStateOf(0L) }
+    var lockoutRefreshKey by remember { mutableStateOf(0) }
     val shakeOffset = remember { Animatable(0f) }
 
     val pinLength = 4
 
+    LaunchedEffect(mode, lockoutRefreshKey) {
+        if (mode == PinMode.UNLOCK && getPinLockoutRemainingSeconds != null) {
+            while (true) {
+                val remaining = getPinLockoutRemainingSeconds.invoke().coerceAtLeast(0L)
+                lockoutRemainingSeconds = remaining
+                if (remaining <= 0L) {
+                    if (errorMessage?.startsWith("تم إيقاف المحاولات مؤقتًا") == true) {
+                        errorMessage = "انتهت المهلة، يمكنك المحاولة الآن."
+                    }
+                    break
+                }
+                errorMessage = "تم إيقاف المحاولات مؤقتًا. انتظر $remaining ثانية."
+                delay(1_000L)
+            }
+        } else {
+            lockoutRemainingSeconds = 0L
+        }
+    }
+
     fun onDigitPress(digit: String) {
-        if (!isProcessing && enteredPin.length < pinLength) {
+        if (!isProcessing && lockoutRemainingSeconds == 0L && enteredPin.length < pinLength) {
             HapticHelper.performClick(context)
             errorMessage = null
             val newPin = enteredPin + digit
@@ -93,13 +117,19 @@ fun PinLockScreen(
                             onPinSuccess(newPin)
                         } else {
                             HapticHelper.performWarning(context)
-                            errorMessage = "رمز PIN غير صحيح، حاول مجدداً"
                             enteredPin = ""
-                            shakeOffset.animateTo(20f, tween(50))
-                            shakeOffset.animateTo(-20f, tween(50))
-                            shakeOffset.animateTo(10f, tween(50))
-                            shakeOffset.animateTo(-10f, tween(50))
-                            shakeOffset.animateTo(0f, tween(50))
+                            val remaining = getPinLockoutRemainingSeconds?.invoke() ?: 0L
+                            if (remaining > 0L) {
+                                lockoutRefreshKey += 1
+                                errorMessage = "تم إيقاف المحاولات مؤقتًا. انتظر $remaining ثانية."
+                            } else {
+                                errorMessage = "رمز PIN غير صحيح، حاول مجدداً"
+                                shakeOffset.animateTo(20f, tween(50))
+                                shakeOffset.animateTo(-20f, tween(50))
+                                shakeOffset.animateTo(10f, tween(50))
+                                shakeOffset.animateTo(-10f, tween(50))
+                                shakeOffset.animateTo(0f, tween(50))
+                            }
                         }
                     } catch (error: kotlinx.coroutines.CancellationException) {
                         throw error
@@ -115,7 +145,7 @@ fun PinLockScreen(
     }
 
     fun onDeletePress() {
-        if (!isProcessing && enteredPin.isNotEmpty()) {
+        if (!isProcessing && lockoutRemainingSeconds == 0L && enteredPin.isNotEmpty()) {
             HapticHelper.performClick(context)
             enteredPin = enteredPin.dropLast(1)
             errorMessage = null
@@ -226,7 +256,7 @@ fun PinLockScreen(
                                         modifier = Modifier
                                             .size(72.dp)
                                             .clip(CircleShape)
-                                            .clickable { onDeletePress() }
+                                            .clickable(enabled = !isProcessing && lockoutRemainingSeconds == 0L) { onDeletePress() }
                                             .testTag("pin_delete_button"),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -243,7 +273,7 @@ fun PinLockScreen(
                                         modifier = Modifier
                                             .size(72.dp)
                                             .clip(CircleShape)
-                                            .clickable { onDigitPress(key) }
+                                            .clickable(enabled = !isProcessing && lockoutRemainingSeconds == 0L) { onDigitPress(key) }
                                             .testTag("pin_key_$key"),
                                         shape = CircleShape,
                                         colors = CardDefaults.cardColors(
