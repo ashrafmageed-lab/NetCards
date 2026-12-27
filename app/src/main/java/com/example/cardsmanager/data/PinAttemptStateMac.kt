@@ -43,22 +43,22 @@ internal class AndroidKeystorePinAttemptStateMac : PinAttemptStateMac {
         return keyStore.getKey(KEY_ALIAS, null) as? SecretKey
     }
 
-    @Synchronized
-    private fun getOrCreateKey(): SecretKey {
-        getExistingKey()?.let { return it }
-        val generator = KeyGenerator.getInstance(
-            KeyProperties.KEY_ALGORITHM_HMAC_SHA256,
-            ANDROID_KEYSTORE
-        )
-        val spec = KeyGenParameterSpec.Builder(
-            KEY_ALIAS,
-            KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
-        )
-            .setKeySize(256)
-            .setDigests(KeyProperties.DIGEST_SHA256)
-            .build()
-        generator.init(spec)
-        return generator.generateKey()
+    private fun getOrCreateKey(): SecretKey = synchronized(KEY_LOCK) {
+        getExistingKey() ?: run {
+            val generator = KeyGenerator.getInstance(
+                KeyProperties.KEY_ALGORITHM_HMAC_SHA256,
+                ANDROID_KEYSTORE
+            )
+            val spec = KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
+            )
+                .setKeySize(256)
+                .setDigests(KeyProperties.DIGEST_SHA256)
+                .build()
+            generator.init(spec)
+            generator.generateKey()
+        }
     }
 
     private fun calculateMac(payload: ByteArray, key: SecretKey): ByteArray {
@@ -75,5 +75,6 @@ internal class AndroidKeystorePinAttemptStateMac : PinAttemptStateMac {
         const val HMAC_SHA256 = "HmacSHA256"
         const val KEY_ALIAS = "netcards.pin-attempt-state.hmac.v1"
         const val MAC_BYTES = 32
+        val KEY_LOCK = Any()
     }
 }
