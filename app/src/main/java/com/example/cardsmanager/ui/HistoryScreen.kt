@@ -167,7 +167,7 @@ fun HistoryScreen(
                         }
                     )
                 }
-                if (issuedCards.size < issuedCardsCount) {
+                if (issuedCards.isNotEmpty() && issuedCards.size < issuedCardsCount) {
                     item {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
