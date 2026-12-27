@@ -15,6 +15,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.util.UUID
 
 @RunWith(RobolectricTestRunner::class)
@@ -345,3 +348,62 @@ class BackupManagerRobolectricTest {
         assertTrue(BackupManager.isEncryptedBackup(malformedEncryptedEnvelope))
     }
 }
+
+
+    @Test
+    fun backupDocumentIO_roundTripsStrictUtf8WithoutChangingContent() {
+        val original = """{"format":"netcards-encrypted-backup","label":"نسخة احتياطية"}"""
+        val output = ByteArrayOutputStream()
+        BackupDocumentIO.writeEncryptedBackup(output, original)
+        val restored = BackupDocumentIO.readEncryptedBackup(ByteArrayInputStream(output.toByteArray()))
+        assertEquals(original, restored)
+    }
+
+    @Test
+    fun backupDocumentIO_rejectsOversizedStreamAtTheReadBoundary() {
+        val source = object : InputStream() {
+            private var remaining = BackupDocumentIO.MAX_BACKUP_BYTES + 1
+            override fun read(): Int {
+                if (remaining <= 0) return -1
+                remaining--
+                return 0x41
+            }
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (remaining <= 0) return -1
+                val count = minOf(length, remaining)
+                buffer.fill(0x41.toByte(), offset, offset + count)
+                remaining -= count
+                return count
+            }
+        }
+        assertTrue(runCatching { BackupDocumentIO.readEncryptedBackup(source) }.isFailure)
+    }
+
+    @Test
+    fun backupDocumentIO_rejectsMalformedUtf8() {
+        val malformed = byteArrayOf(0xC3.toByte(), 0x28)
+        assertTrue(
+            runCatching {
+                BackupDocumentIO.readEncryptedBackup(ByteArrayInputStream(malformed))
+            }.isFailure
+        )
+    }
+
+    @Test
+    fun backupDocumentIO_rejectsOversizedWriteBeforeTouchingDestination() {
+        val destination = ByteArrayOutputStream()
+        val oversized = "a".repeat(BackupDocumentIO.MAX_BACKUP_BYTES + 1)
+        assertTrue(runCatching {
+            BackupDocumentIO.writeEncryptedBackup(destination, oversized)
+        }.isFailure)
+        assertEquals(0, destination.size())
+    }
+
+    @Test
+    fun backupDocumentIO_rejectsUnpairedSurrogateOnWrite() {
+        val destination = ByteArrayOutputStream()
+        assertTrue(runCatching {
+            BackupDocumentIO.writeEncryptedBackup(destination, "bad\uD800text")
+        }.isFailure)
+        assertEquals(0, destination.size())
+    }
