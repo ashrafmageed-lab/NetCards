@@ -65,8 +65,18 @@ interface CardsDao {
     suspend fun getAllCardsListInCategory(categoryId: Long): List<CardEntity>
     @Query("SELECT * FROM cards WHERE status = 'ISSUED' ORDER BY issuedAt DESC, id DESC")
     fun getIssuedCards(): Flow<List<CardEntity>>
-    @Query("SELECT * FROM cards WHERE status = 'ISSUED' AND (name LIKE '%' || :query || '%' OR plan LIKE '%' || :query || '%') ORDER BY issuedAt DESC")
-    fun searchIssuedCards(query: String): Flow<List<CardEntity>>
+    @Query("""
+        SELECT * FROM cards
+        WHERE status = 'ISSUED'
+          AND (:categoryId IS NULL OR categoryId = :categoryId)
+          AND (
+              :query = ''
+              OR name LIKE '%' || :query || '%'
+              OR plan LIKE '%' || :query || '%'
+          )
+        ORDER BY issuedAt DESC, id DESC
+    """)
+    fun searchIssuedCards(query: String, categoryId: Long?): Flow<List<CardEntity>>
     @Query("SELECT * FROM cards")
     suspend fun getAllCardsList(): List<CardEntity>
     @Query("SELECT * FROM cards WHERE stableId = :stableId LIMIT 1")
