@@ -227,8 +227,8 @@ class SettingsRepository internal constructor(
 
     private fun pinLockoutRemainingMillisLocked(): Long {
         val now = pinAttemptTimeSource.elapsedRealtimeMillis()
-        val fallbackRemaining = (fallbackLockoutUntilElapsedMs - now).coerceAtLeast(0L)
         val state = loadPinAttemptStateLocked()
+        val fallbackRemaining = (fallbackLockoutUntilElapsedMs - now).coerceAtLeast(0L)
         if (state.failedAttempts < PIN_LOCKOUT_THRESHOLD) return fallbackRemaining
 
         val currentBootCount = pinAttemptTimeSource.bootCount()
@@ -279,10 +279,22 @@ class SettingsRepository internal constructor(
             } catch (_: Exception) {
                 PIN_MAX_FAILED_ATTEMPTS
             }
+            val legacyDeadline = try {
+                prefs.getLong(LEGACY_KEY_PIN_LOCKOUT_UNTIL_ELAPSED, 0L)
+            } catch (_: Exception) {
+                Long.MAX_VALUE
+            }
+            val legacyStateNeedsCooldown =
+                legacyFailures >= PIN_LOCKOUT_THRESHOLD || legacyDeadline != 0L
+            val migratedFailures = if (legacyStateNeedsCooldown) {
+                maxOf(legacyFailures, PIN_LOCKOUT_THRESHOLD)
+            } else {
+                legacyFailures
+            }
             val now = pinAttemptTimeSource.elapsedRealtimeMillis()
             val migrated = PinAttemptState(
-                failedAttempts = legacyFailures,
-                lockoutUntilElapsedMs = if (legacyFailures >= PIN_LOCKOUT_THRESHOLD) {
+                failedAttempts = migratedFailures,
+                lockoutUntilElapsedMs = if (legacyStateNeedsCooldown) {
                     safeAdd(now, PIN_LOCKOUT_MAX_MS)
                 } else {
                     0L
