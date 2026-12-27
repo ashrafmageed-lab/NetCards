@@ -162,12 +162,18 @@ if (Test-Path $schemaDir) {
             New-Item -ItemType Directory -Path (Split-Path $destination -Parent) -Force | Out-Null
             Copy-Item $schema.FullName $destination -Force
         }
-        $summary.Add("Room schema JSON : GENERATED ($($schemaFiles.Count) file(s)); copied to room-schemas/")
+        if ($schemaTaskExit -eq 0) {
+            $summary.Add("Room schema JSON : KSP SUCCEEDED; $($schemaFiles.Count) schema file(s) copied for review")
+        } else {
+            $summary.Add("Room schema JSON : UNVERIFIED; KSP failed with exit $schemaTaskExit; $($schemaFiles.Count) existing file(s) copied only as unverified evidence")
+        }
+    } elseif ($schemaTaskExit -eq 0) {
+        $summary.Add("Room schema JSON : NOT FOUND after successful KSP task (app/schemas contains no JSON files)")
     } else {
-        $summary.Add("Room schema JSON : NOT GENERATED (no JSON files found under app/schemas)")
+        $summary.Add("Room schema JSON : UNVERIFIED; KSP failed with exit $schemaTaskExit and no schema JSON files were found")
     }
 } else {
-    $summary.Add("Room schema JSON : NOT GENERATED (app/schemas directory missing)")
+    $summary.Add("Room schema JSON : UNVERIFIED; app/schemas directory missing")
 }
 
 $summary.Add("Finished: $(Get-Date -Format o)")
