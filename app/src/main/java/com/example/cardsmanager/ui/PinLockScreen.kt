@@ -83,7 +83,16 @@ fun PinLockScreen(
     LaunchedEffect(mode, lockoutRefreshKey) {
         if (mode == PinMode.UNLOCK && getPinLockoutRemainingSeconds != null) {
             while (true) {
-                val remaining = getPinLockoutRemainingSeconds.invoke().coerceAtLeast(0L)
+                val remaining = try {
+                    getPinLockoutRemainingSeconds.invoke().coerceAtLeast(0L)
+                } catch (error: kotlinx.coroutines.CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    lockoutRemainingSeconds = 1L
+                    errorMessage = "تعذر قراءة حالة حماية PIN؛ المحاولات متوقفة مؤقتًا."
+                    delay(1_000L)
+                    continue
+                }
                 lockoutRemainingSeconds = remaining
                 if (remaining <= 0L) {
                     if (errorMessage?.startsWith("تم إيقاف المحاولات مؤقتًا") == true) {
@@ -134,7 +143,11 @@ fun PinLockScreen(
                     } catch (error: kotlinx.coroutines.CancellationException) {
                         throw error
                     } catch (_: Exception) {
-                        errorMessage = "تعذر التحقق من PIN. حاول مرة أخرى."
+                        errorMessage = if (mode == PinMode.UNLOCK) {
+                            "تعذر التحقق من PIN. حاول مرة أخرى."
+                        } else {
+                            "تعذر حفظ PIN. حاول مرة أخرى."
+                        }
                         enteredPin = ""
                     } finally {
                         isProcessing = false
