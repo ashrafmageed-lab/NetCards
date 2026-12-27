@@ -47,13 +47,15 @@ class SettingsViewModel @Inject constructor(
         settingsRepository.updateThemeMode(mode)
     }
 
-    fun setPin(pin: String) {
-        settingsRepository.setPin(pin)
+    suspend fun setPin(pin: String) {
+        withContext(Dispatchers.Default) {
+            settingsRepository.setPin(pin)
+        }
         _statusMessage.value = "تم تعيين رمز PIN بنجاح"
     }
 
-    fun verifyPin(input: String): Boolean {
-        return settingsRepository.verifyPin(input)
+    suspend fun verifyPin(input: String): Boolean = withContext(Dispatchers.Default) {
+        settingsRepository.verifyPin(input)
     }
 
     fun hasPin(): Boolean {
