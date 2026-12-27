@@ -69,7 +69,7 @@ object BackupManager {
         }
         root.put("cards", cards)
         val payload = root.toString()
-        require(payload.toByteArray(Charsets.UTF_8).size <= MAX_PAYLOAD_BYTES) {
+        require(isWithinUtf8Limit(payload, MAX_PAYLOAD_BYTES)) {
             "حجم النسخة الاحتياطية يتجاوز الحد المسموح"
         }
         return BackupCrypto.encrypt(payload, passphrase)
@@ -95,7 +95,7 @@ object BackupManager {
         passphrase: String = "",
         allowLegacyPlaintext: Boolean = false
     ): Result<String> = try {
-        require(jsonString.toByteArray(Charsets.UTF_8).size <= MAX_ENVELOPE_BYTES) {
+        require(isWithinUtf8Limit(jsonString, MAX_ENVELOPE_BYTES)) {
             "حجم ملف النسخة الاحتياطية يتجاوز الحد المسموح"
         }
         val sourceJson = when {
@@ -110,7 +110,7 @@ object BackupManager {
                 jsonString
             }
         }
-        require(sourceJson.toByteArray(Charsets.UTF_8).size <= MAX_PAYLOAD_BYTES) {
+        require(isWithinUtf8Limit(sourceJson, MAX_PAYLOAD_BYTES)) {
             "محتوى النسخة بعد فك التشفير يتجاوز الحد المسموح"
         }
 
@@ -317,6 +317,29 @@ object BackupManager {
         value.forEach { char ->
             append(if (char in 'A'..'Z') (char.code + 32).toChar() else char)
         }
+    }
+
+    private fun isWithinUtf8Limit(value: String, maximumBytes: Int): Boolean {
+        var total = 0
+        var index = 0
+        while (index < value.length) {
+            val current = value[index]
+            val count = when {
+                current.code <= 0x7F -> 1
+                current.code <= 0x7FF -> 2
+                Character.isHighSurrogate(current) -> {
+                    if (index + 1 >= value.length || !Character.isLowSurrogate(value[index + 1])) return false
+                    index++
+                    4
+                }
+                Character.isLowSurrogate(current) -> return false
+                else -> 3
+            }
+            if (total > maximumBytes - count) return false
+            total += count
+            index++
+        }
+        return true
     }
 
     private fun sha256(value: String): String {
