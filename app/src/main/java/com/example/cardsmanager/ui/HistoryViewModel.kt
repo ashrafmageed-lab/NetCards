@@ -35,10 +35,10 @@ class HistoryViewModel @Inject constructor(
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val issuedCardsList: StateFlow<List<CardEntity>> =
-        _searchQuery.flatMapLatest { query ->
-            repository.searchIssuedCards(query)
-        }.combine(_selectedCategoryFilter) { cards, filterId ->
-            if (filterId == null) cards else cards.filter { it.categoryId == filterId }
+        combine(_searchQuery, _selectedCategoryFilter) { query, categoryId ->
+            query to categoryId
+        }.flatMapLatest { (query, categoryId) ->
+            repository.searchIssuedCards(query, categoryId)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun onSearchQueryChange(query: String) {
