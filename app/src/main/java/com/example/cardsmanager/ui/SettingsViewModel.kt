@@ -58,6 +58,10 @@ class SettingsViewModel @Inject constructor(
         settingsRepository.verifyPin(input)
     }
 
+    suspend fun getPinLockoutRemainingSeconds(): Long = withContext(Dispatchers.Default) {
+        settingsRepository.getPinLockoutRemainingSeconds()
+    }
+
     fun hasPin(): Boolean {
         return settingsRepository.hasPin()
     }
