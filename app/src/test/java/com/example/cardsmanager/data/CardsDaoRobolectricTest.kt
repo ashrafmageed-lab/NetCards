@@ -263,9 +263,14 @@ class CardsDaoRobolectricTest {
         dao.insertCard(CardEntity(categoryId = categoryId, name = "trash-1", password = "p3", status = CardStatus.TRASH.name))
         dao.insertCard(CardEntity(categoryId = categoryId, name = "trash-2", password = "p4", status = CardStatus.TRASH.name))
 
-        assertEquals(1, dao.getCardsByCategory(categoryId, 1).first().size)
-        assertEquals(2, dao.getCardsByCategory(categoryId, 2).first().size)
-        assertEquals(1, dao.getTrashCards(1).first().size)
+        val firstCategoryPage = dao.getCardsByCategory(categoryId, 1).first()
+        assertEquals(listOf("available-1"), firstCategoryPage.map { it.name })
+
+        val expandedCategoryPage = dao.getCardsByCategory(categoryId, 2).first()
+        assertEquals(listOf("available-1", "available-2"), expandedCategoryPage.map { it.name })
+
+        val firstTrashPage = dao.getTrashCards(1).first()
+        assertEquals(listOf("trash-2"), firstTrashPage.map { it.name })
         assertEquals(2, dao.countTrashCards().first())
     }
 
