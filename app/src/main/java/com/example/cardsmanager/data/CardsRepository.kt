@@ -3,7 +3,7 @@ package com.example.cardsmanager.data
 import com.example.cardsmanager.domain.CardTextParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 data class BatchImportSummary(
@@ -33,21 +33,17 @@ class CardsRepository(private val dao: CardsDao) {
         }
     }
 
-    fun getCategoriesWithStats(): Flow<List<CategoryWithStats>> {
-        return combine(allCategories, allCards) { categories, cards ->
-            categories.map { category ->
-                val categoryCards = cards.filter { it.categoryId == category.id }
-                val available = categoryCards.count { it.status == CardStatus.AVAILABLE.name }
-                val issued = categoryCards.count { it.status == CardStatus.ISSUED.name }
+    fun getCategoriesWithStats(): Flow<List<CategoryWithStats>> =
+        dao.getCategoryStats().map { rows ->
+            rows.map { row ->
                 CategoryWithStats(
-                    category = category,
-                    availableCount = available,
-                    issuedCount = issued,
-                    totalCount = categoryCards.size
+                    category = row.category,
+                    availableCount = row.availableCount,
+                    issuedCount = row.issuedCount,
+                    totalCount = row.totalCount
                 )
             }
         }
-    }
 
     suspend fun insertCategory(category: CategoryEntity): Long {
         return dao.insertCategory(category)
