@@ -77,13 +77,16 @@ if ([string]::IsNullOrWhiteSpace($EvidenceRoot)) {
     if ([string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
         throw "LOCALAPPDATA is unavailable; provide -EvidenceRoot outside the Android repository."
     }
-    $EvidenceRoot = Join-Path $env:LOCALAPPDATA "NetCardsPP\\TestEvidence"
+    $EvidenceRoot = Join-Path $env:LOCALAPPDATA "NetCardsPP\TestEvidence"
 }
-$repoRootCanonical = [System.IO.Path]::GetFullPath($repoRoot.Path).TrimEnd("\\")
-$repoRootFull = $repoRootCanonical + "\\"
+$directorySeparator = [System.IO.Path]::DirectorySeparatorChar
+$alternateSeparator = [System.IO.Path]::AltDirectorySeparatorChar
+$repoRootCanonical = [System.IO.Path]::GetFullPath($repoRoot.Path).TrimEnd([char[]]@($directorySeparator, $alternateSeparator))
+$repoRootPrefix = $repoRootCanonical + $directorySeparator
 $evidenceRootFull = [System.IO.Path]::GetFullPath($EvidenceRoot)
-if ($evidenceRootFull.TrimEnd("\\").Equals($repoRootCanonical, [System.StringComparison]::OrdinalIgnoreCase) -or
-    $evidenceRootFull.StartsWith($repoRootFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+$evidenceRootCanonical = $evidenceRootFull.TrimEnd([char[]]@($directorySeparator, $alternateSeparator))
+if ($evidenceRootCanonical.Equals($repoRootCanonical, [System.StringComparison]::OrdinalIgnoreCase) -or
+    $evidenceRootFull.StartsWith($repoRootPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
     throw "EvidenceRoot must be outside the Android repository. Refusing repository-local evidence path: $evidenceRootFull"
 }
 $EvidenceRoot = $evidenceRootFull
