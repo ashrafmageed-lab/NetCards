@@ -131,7 +131,7 @@ fun HistoryScreen(
                             label = { Text("الكل") }
                         )
                     }
-                    items(categories) { cat ->
+                    items(categories, key = { it.id }) { cat ->
                         FilterChip(
                             selected = selectedFilterId == cat.id,
                             onClick = { viewModel.onCategoryFilterChange(cat.id) },
