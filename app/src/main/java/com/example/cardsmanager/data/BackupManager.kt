@@ -5,6 +5,7 @@ import org.json.JSONObject
 import java.math.BigDecimal
 import java.security.MessageDigest
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 
 object BackupManager {
     private const val APP_ID = "HotspotCardsManager"
@@ -136,6 +137,8 @@ object BackupManager {
         }
         val categoryCount = root.getJSONArray("categories").length()
         Result.success("تم استيراد $importedCards كارت ضمن $categoryCount فئة. لم يتم حذف أو استبدال المخزون الحالي.")
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         Result.failure(e)
     }
