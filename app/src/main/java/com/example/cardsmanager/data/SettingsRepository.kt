@@ -90,10 +90,14 @@ class SettingsRepository(context: Context) {
 
         // Upgrade legacy plaintext PINs after the first successful verification.
         if (!saved.startsWith(PIN_HASH_PREFIX)) {
-            val matches = MessageDigest.isEqual(
-                saved.toByteArray(Charsets.UTF_8),
-                input.toByteArray(Charsets.UTF_8)
-            )
+            val savedBytes = saved.toByteArray(Charsets.UTF_8)
+            val inputBytes = input.toByteArray(Charsets.UTF_8)
+            val matches = try {
+                MessageDigest.isEqual(savedBytes, inputBytes)
+            } finally {
+                savedBytes.fill(0)
+                inputBytes.fill(0)
+            }
             if (matches) setPin(input)
             return matches
         }
@@ -113,7 +117,12 @@ class SettingsRepository(context: Context) {
             }
 
             val actual = derivePinHash(input, salt, iterations)
-            MessageDigest.isEqual(expected, actual)
+            try {
+                MessageDigest.isEqual(expected, actual)
+            } finally {
+                actual.fill(0)
+                expected.fill(0)
+            }
         } catch (_: Exception) {
             false
         }
@@ -122,18 +131,24 @@ class SettingsRepository(context: Context) {
     private fun hashPin(pin: String): String {
         val salt = ByteArray(PIN_SALT_BYTES).also { SecureRandom().nextBytes(it) }
         val hash = derivePinHash(pin, salt, PIN_ITERATIONS)
-        return "$PIN_HASH_PREFIX$PIN_ITERATIONS$" +
-            Base64.encodeToString(salt, Base64.NO_WRAP) + "$" +
-            Base64.encodeToString(hash, Base64.NO_WRAP)
+        return try {
+            "$PIN_HASH_PREFIX$PIN_ITERATIONS$" +
+                Base64.encodeToString(salt, Base64.NO_WRAP) + "$" +
+                Base64.encodeToString(hash, Base64.NO_WRAP)
+        } finally {
+            hash.fill(0)
+        }
     }
 
     private fun derivePinHash(pin: String, salt: ByteArray, iterations: Int): ByteArray {
-        val spec = PBEKeySpec(pin.toCharArray(), salt, iterations, PIN_HASH_BITS)
+        val passwordChars = pin.toCharArray()
+        val spec = PBEKeySpec(passwordChars, salt, iterations, PIN_HASH_BITS)
         return try {
             SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
                 .generateSecret(spec).encoded
         } finally {
             spec.clearPassword()
+            passwordChars.fill('\u0000')
         }
     }
 
