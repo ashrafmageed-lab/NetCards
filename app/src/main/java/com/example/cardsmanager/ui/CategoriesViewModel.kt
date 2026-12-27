@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -41,11 +42,15 @@ class CategoriesViewModel @Inject constructor(
     private val _selectedCategoryId = MutableStateFlow<Long?>(null)
     val selectedCategoryId: StateFlow<Long?> = _selectedCategoryId.asStateFlow()
 
+    private val _selectedCategoryPageSize = MutableStateFlow(INITIAL_LIST_PAGE_SIZE)
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val selectedCategoryCards: StateFlow<List<CardEntity>> =
-        _selectedCategoryId.flatMapLatest { id ->
+        combine(_selectedCategoryId, _selectedCategoryPageSize) { id, limit ->
+            id to limit
+        }.flatMapLatest { (id, limit) ->
             if (id != null) {
-                repository.getCardsByCategory(id)
+                repository.getCardsByCategory(id, limit)
             } else {
                 flowOf(emptyList())
             }
@@ -59,7 +64,14 @@ class CategoriesViewModel @Inject constructor(
     fun verifyAdminPin(input: String): Boolean = settingsRepository.verifyPin(input)
 
     fun selectCategory(categoryId: Long?) {
+        if (_selectedCategoryId.value != categoryId) {
+            _selectedCategoryPageSize.value = INITIAL_LIST_PAGE_SIZE
+        }
         _selectedCategoryId.value = categoryId
+    }
+
+    fun loadMoreSelectedCategoryCards() {
+        _selectedCategoryPageSize.value += LIST_PAGE_SIZE
     }
 
     fun dismissImportSummary() {
@@ -161,11 +173,20 @@ class CategoriesViewModel @Inject constructor(
         return CardTextParser.exportToText(cards)
     }
 
-    val trashCards = repository.trashCards.stateIn(
+    private val _trashPageSize = MutableStateFlow(INITIAL_LIST_PAGE_SIZE)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val trashCards = _trashPageSize.flatMapLatest { limit ->
+        repository.getTrashCards(limit)
+    }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
         emptyList()
     )
+
+    fun loadMoreTrashCards() {
+        _trashPageSize.value += LIST_PAGE_SIZE
+    }
 
     val trashCount = repository.trashCount.stateIn(
         viewModelScope,
@@ -206,4 +227,9 @@ class CategoriesViewModel @Inject constructor(
             repository.emptyTrash()
         }
     }
+    private companion object {
+        const val INITIAL_LIST_PAGE_SIZE = 100
+        const val LIST_PAGE_SIZE = 100
+    }
+
 }
