@@ -60,6 +60,7 @@ fun HistoryScreen(
     modifier: Modifier = Modifier
 ) {
     val issuedCards by viewModel.issuedCardsList.collectAsState()
+    val issuedCardsCount by viewModel.issuedCardsCount.collectAsState()
     val categories by viewModel.categories.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val selectedFilterId by viewModel.selectedCategoryFilter.collectAsState()
@@ -141,7 +142,7 @@ fun HistoryScreen(
                 }
             }
 
-            if (issuedCards.isEmpty()) {
+            if (issuedCards.isEmpty() && issuedCardsCount == 0) {
                 item {
                     EmptyStateView(
                         icon = Icons.Default.History,
@@ -150,6 +151,9 @@ fun HistoryScreen(
                     )
                 }
             } else {
+                if (issuedCards.isEmpty()) {
+                    item { Text("جارٍ تحميل سجل الصرف...", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
                 items(issuedCards, key = { it.id }) { card ->
                     val catName = categories.find { it.id == card.categoryId }?.name ?: "فئة"
                     IssuedCardHistoryRow(
@@ -162,6 +166,24 @@ fun HistoryScreen(
                             cardToDelete = card
                         }
                     )
+                }
+                if (issuedCards.size < issuedCardsCount) {
+                    item {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                "تم عرض ${issuedCards.size} من ${issuedCardsCount} كارت",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            androidx.compose.material3.OutlinedButton(onClick = { viewModel.loadMoreIssuedCards() }) {
+                                Text("تحميل 100 كارت إضافي")
+                            }
+                        }
+                    }
                 }
             }
 
