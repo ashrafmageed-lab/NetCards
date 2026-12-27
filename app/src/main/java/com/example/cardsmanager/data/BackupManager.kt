@@ -28,7 +28,7 @@ object BackupManager {
     )
 
     suspend fun createBackupJson(dao: CardsDao, passphrase: String): String {
-        val snapshot = dao.getBackupSnapshot()
+        val snapshot = dao.getBackupSnapshotWithinLimits(MAX_CATEGORIES, MAX_CARDS)
         require(snapshot.categories.size <= MAX_CATEGORIES && snapshot.cards.size <= MAX_CARDS) {
             "حجم المخزون أكبر من الحد المسموح للنسخة الاحتياطية"
         }
@@ -68,7 +68,7 @@ object BackupManager {
             })
         }
         root.put("cards", cards)
-        val payload = root.toString(2)
+        val payload = root.toString()
         require(payload.toByteArray(Charsets.UTF_8).size <= MAX_PAYLOAD_BYTES) {
             "حجم النسخة الاحتياطية يتجاوز الحد المسموح"
         }
