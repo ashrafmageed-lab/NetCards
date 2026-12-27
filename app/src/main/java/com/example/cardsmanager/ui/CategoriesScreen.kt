@@ -125,11 +125,13 @@ fun CategoriesScreen(
     if (showTrashScreen) {
         TrashScreen(
             trashCards = trashCards,
+            totalCount = trashCount,
             categories = categoriesWithStats.map { it.category },
             onRestoreCard = { viewModel.restoreTrashCard(it) },
             onRestoreAll = { viewModel.restoreAllFromTrash() },
             onDeletePermanently = { viewModel.deleteCard(it) },
             onEmptyTrash = { viewModel.emptyTrash() },
+            onLoadMore = { viewModel.loadMoreTrashCards() },
             onBack = { showTrashScreen = false }
         )
         return
@@ -162,6 +164,7 @@ fun CategoriesScreen(
                 CategoryDetailView(
                     categoryWithStats = selectedCategoryWithStats,
                     cards = selectedCards,
+                    onLoadMore = { viewModel.loadMoreSelectedCategoryCards() },
                     onBack = { viewModel.selectCategory(null) },
                     onAddCard = { showAddCardDialog = true },
                     onRecharge = { showBatchRechargeDialog = true },
@@ -536,6 +539,7 @@ fun CategoryManageItemCard(
 fun CategoryDetailView(
     categoryWithStats: CategoryWithStats,
     cards: List<CardEntity>,
+    onLoadMore: () -> Unit,
     onBack: () -> Unit,
     onAddCard: () -> Unit,
     onRecharge: () -> Unit,
@@ -619,7 +623,7 @@ fun CategoryDetailView(
             }
         }
 
-        if (cards.isEmpty()) {
+        if (cards.isEmpty() && categoryWithStats.totalCount == 0) {
             item {
                 EmptyStateView(
                     icon = Icons.Default.Add,
@@ -633,11 +637,32 @@ fun CategoryDetailView(
                 )
             }
         } else {
+            if (cards.isEmpty()) {
+                item { Text("جارٍ تحميل الكروت...", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
             items(cards, key = { it.id }) { card ->
                 CardDetailRow(
                     card = card,
                     onDelete = { onDeleteCard(card) }
                 )
+            }
+            if (cards.size < categoryWithStats.totalCount) {
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            "تم عرض ${cards.size} من ${categoryWithStats.totalCount} كارت",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(onClick = onLoadMore) {
+                            Text("تحميل 100 كارت إضافي")
+                        }
+                    }
+                }
             }
         }
 
