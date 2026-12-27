@@ -39,7 +39,12 @@ object CardPasswordCrypto {
         cipher.updateAAD(AAD_PREFIX + stableIdBytes)
         val nonce = cipher.iv
         check(nonce.size == NONCE_BYTES) { "Unexpected AES-GCM nonce size" }
-        val ciphertext = cipher.doFinal(plaintext.toByteArray(StandardCharsets.UTF_8))
+        val plaintextBytes = plaintext.toByteArray(StandardCharsets.UTF_8)
+        val ciphertext = try {
+            cipher.doFinal(plaintextBytes)
+        } finally {
+            plaintextBytes.fill(0)
+        }
 
         return ByteArray(MAGIC.size + 1 + 1 + stableIdBytes.size + nonce.size + ciphertext.size).also { output ->
             var offset = 0
@@ -89,12 +94,16 @@ object CardPasswordCrypto {
         } catch (error: AEADBadTagException) {
             throw SecurityException("تعذر التحقق من سلامة كلمة المرور أو هوية الكارت أو مفتاح الجهاز", error)
         }
-        val decoded = StandardCharsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(java.nio.ByteBuffer.wrap(plaintext))
-            .toString()
-        return CardPasswordValue(stableId, decoded)
+        return try {
+            val decoded = StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(plaintext))
+                .toString()
+            CardPasswordValue(stableId, decoded)
+        } finally {
+            plaintext.fill(0)
+        }
     }
 
     private fun validateStableId(value: String): ByteArray {
