@@ -347,8 +347,6 @@ class BackupManagerRobolectricTest {
             """{"format":"netcards-encrypted-backup","version":999}"""
         assertTrue(BackupManager.isEncryptedBackup(malformedEncryptedEnvelope))
     }
-}
-
 
     @Test
     fun backupDocumentIO_roundTripsStrictUtf8WithoutChangingContent() {
@@ -407,3 +405,4 @@ class BackupManagerRobolectricTest {
         }.isFailure)
         assertEquals(0, destination.size())
     }
+}
