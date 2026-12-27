@@ -173,127 +173,7 @@ class SettingsRepository internal constructor(
 
     private fun verifyHashedPin(saved: String, input: String): Boolean {
         return try {
-            val parts = saved.split('
-
-    fun getPinLockoutRemainingSeconds(): Long = synchronized(prefs) {
-        val remainingMillis = pinLockoutRemainingMillisLocked()
-        if (remainingMillis <= 0L) 0L else (remainingMillis + 999L) / 1_000L
-    }
-
-    private fun pinLockoutRemainingMillisLocked(): Long {
-        val now = pinAttemptTimeSource.elapsedRealtimeMillis()
-        val fallbackRemaining = (fallbackLockoutUntilElapsedMs - now).coerceAtLeast(0L)
-        val failures = prefs.getInt(KEY_PIN_FAILED_ATTEMPTS, 0)
-            .coerceIn(0, PIN_MAX_FAILED_ATTEMPTS)
-        if (failures < PIN_LOCKOUT_THRESHOLD) return fallbackRemaining
-
-        val currentBootCount = pinAttemptTimeSource.bootCount()
-        val savedBootCount = prefs.getInt(KEY_PIN_LOCKOUT_BOOT_COUNT, currentBootCount)
-        if (savedBootCount != currentBootCount) {
-            // elapsedRealtime resets at reboot; re-arm the current tier instead of clearing it.
-            val duration = pinLockoutDurationMillis(failures)
-            val committed = prefs.edit()
-                .putLong(KEY_PIN_LOCKOUT_UNTIL_ELAPSED, now + duration)
-                .putInt(KEY_PIN_LOCKOUT_BOOT_COUNT, currentBootCount)
-                .commit()
-            if (!committed) {
-                fallbackLockoutUntilElapsedMs = now + PIN_LOCKOUT_MAX_MS
-                return PIN_LOCKOUT_MAX_MS
-            }
-            fallbackLockoutUntilElapsedMs = 0L
-            return duration
-        }
-
-        val storedRemaining = (
-            prefs.getLong(KEY_PIN_LOCKOUT_UNTIL_ELAPSED, 0L) - now
-        ).coerceAtLeast(0L)
-        return maxOf(storedRemaining, fallbackRemaining)
-    }
-
-    private fun recordPinFailureLocked() {
-        val previousFailures = prefs.getInt(KEY_PIN_FAILED_ATTEMPTS, 0)
-            .coerceIn(0, PIN_MAX_FAILED_ATTEMPTS)
-        val failures = (previousFailures + 1).coerceAtMost(PIN_MAX_FAILED_ATTEMPTS)
-        val duration = if (failures >= PIN_LOCKOUT_THRESHOLD) {
-            pinLockoutDurationMillis(failures)
-        } else {
-            0L
-        }
-        val now = pinAttemptTimeSource.elapsedRealtimeMillis()
-        val committed = prefs.edit()
-            .putInt(KEY_PIN_FAILED_ATTEMPTS, failures)
-            .putLong(KEY_PIN_LOCKOUT_UNTIL_ELAPSED, if (duration > 0L) now + duration else 0L)
-            .putInt(KEY_PIN_LOCKOUT_BOOT_COUNT, pinAttemptTimeSource.bootCount())
-            .commit()
-        if (!committed) {
-            // If durable accounting fails, block this process rather than fail open.
-            fallbackLockoutUntilElapsedMs = now + PIN_LOCKOUT_MAX_MS
-        }
-    }
-
-    private fun clearPinAttemptStateLocked(): Boolean {
-        val committed = prefs.edit()
-            .putInt(KEY_PIN_FAILED_ATTEMPTS, 0)
-            .putLong(KEY_PIN_LOCKOUT_UNTIL_ELAPSED, 0L)
-            .putInt(KEY_PIN_LOCKOUT_BOOT_COUNT, pinAttemptTimeSource.bootCount())
-            .commit()
-        if (committed) {
-            fallbackLockoutUntilElapsedMs = 0L
-        } else {
-            fallbackLockoutUntilElapsedMs =
-                pinAttemptTimeSource.elapsedRealtimeMillis() + PIN_LOCKOUT_MAX_MS
-        }
-        return committed
-    }
-
-    private fun pinLockoutDurationMillis(failures: Int): Long {
-        if (failures < PIN_LOCKOUT_THRESHOLD) return 0L
-        var duration = PIN_LOCKOUT_BASE_MS
-        repeat((failures - PIN_LOCKOUT_THRESHOLD).coerceIn(0, 5)) {
-            duration = (duration * 2L).coerceAtMost(PIN_LOCKOUT_MAX_MS)
-        }
-        return duration
-    }
-
-    private fun hashPin(pin: String): String {
-        val salt = ByteArray(PIN_SALT_BYTES).also { SecureRandom().nextBytes(it) }
-        val hash = derivePinHash(pin, salt, PIN_ITERATIONS)
-        return try {
-            "$PIN_HASH_PREFIX$PIN_ITERATIONS$" +
-                Base64.encodeToString(salt, Base64.NO_WRAP) + "$" +
-                Base64.encodeToString(hash, Base64.NO_WRAP)
-        } finally {
-            hash.fill(0)
-        }
-    }
-
-    private fun derivePinHash(pin: String, salt: ByteArray, iterations: Int): ByteArray {
-        val passwordChars = pin.toCharArray()
-        val spec = PBEKeySpec(passwordChars, salt, iterations, PIN_HASH_BITS)
-        return try {
-            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-                .generateSecret(spec).encoded
-        } finally {
-            spec.clearPassword()
-            passwordChars.fill('\u0000')
-        }
-    }
-
-    fun hasPin(): Boolean {
-        return (prefs.getString(KEY_SAVED_PIN, "") ?: "").isNotEmpty()
-    }
-
-    fun setPinLockEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_PIN_LOCK_ENABLED, enabled).apply()
-        _pinLockEnabled.value = enabled
-    }
-
-    fun setHapticsEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_HAPTICS_ENABLED, enabled).apply()
-        _hapticsEnabled.value = enabled
-    }
-}
-)
+            val parts = saved.split('$')
             if (parts.size != 4 || parts[0] != PIN_HASH_PREFIX.removeSuffix("$")) {
                 false
             } else {
@@ -357,9 +237,9 @@ class SettingsRepository internal constructor(
     }
 
     private fun recordPinFailureLocked() {
-        val failures = (
-            prefs.getInt(KEY_PIN_FAILED_ATTEMPTS, 0) + 1
-        ).coerceAtMost(PIN_MAX_FAILED_ATTEMPTS)
+        val previousFailures = prefs.getInt(KEY_PIN_FAILED_ATTEMPTS, 0)
+            .coerceIn(0, PIN_MAX_FAILED_ATTEMPTS)
+        val failures = (previousFailures + 1).coerceAtMost(PIN_MAX_FAILED_ATTEMPTS)
         val duration = if (failures >= PIN_LOCKOUT_THRESHOLD) {
             pinLockoutDurationMillis(failures)
         } else {
