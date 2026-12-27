@@ -150,7 +150,7 @@ fun HistoryScreen(
                     )
                 }
             } else {
-                items(issuedCards) { card ->
+                items(issuedCards, key = { it.id }) { card ->
                     val catName = categories.find { it.id == card.categoryId }?.name ?: "فئة"
                     IssuedCardHistoryRow(
                         card = card,
