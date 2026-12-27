@@ -61,7 +61,13 @@ class CategoriesViewModel @Inject constructor(
 
     fun hasAdminPin(): Boolean = settingsRepository.hasPin()
 
-    fun verifyAdminPin(input: String): Boolean = settingsRepository.verifyPin(input)
+    suspend fun verifyAdminPin(input: String): Boolean = withContext(Dispatchers.Default) {
+        settingsRepository.verifyPin(input)
+    }
+
+    suspend fun getAdminPinLockoutRemainingSeconds(): Long = withContext(Dispatchers.Default) {
+        settingsRepository.getPinLockoutRemainingSeconds()
+    }
 
     fun selectCategory(categoryId: Long?) {
         if (_selectedCategoryId.value != categoryId) {
