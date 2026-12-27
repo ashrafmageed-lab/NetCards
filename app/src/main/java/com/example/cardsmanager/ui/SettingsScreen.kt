@@ -633,7 +633,7 @@ fun SettingsScreen(
             },
             confirmButton = {
                 Button(onClick = {
-                    viewModel.restoreBackupJson(restoreJsonText.trim(), allowLegacyPlaintext = true)
+                    viewModel.restoreBackupJson(restoreJsonText, allowLegacyPlaintext = true)
                     showLegacyRestoreWarning = false
                     showRestoreDialog = false
                     clearRestoreInputs()
@@ -691,18 +691,35 @@ fun SettingsScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        if (restoreJsonText.isNotBlank()) {
-                            if (BackupManager.isEncryptedBackup(restoreJsonText.trim())) {
-                                viewModel.restoreBackupJson(restoreJsonText.trim(), restorePassphrase)
-                                showRestoreDialog = false
-                                clearRestoreInputs()
-                            } else {
-                                showRestoreDialog = false
-                                showLegacyRestoreWarning = true
+                        val backupText = restoreJsonText
+                        if (backupText.length > BackupManager.MAX_ENVELOPE_CHARS) {
+                            scope.launch {
+                                snackbarHostState.showSnackbar("حجم النص أكبر من الحد المسموح للنسخة الاحتياطية.")
+                            }
+                        } else if (backupText.isNotEmpty()) {
+                            val passphrase = restorePassphrase
+                            scope.launch {
+                                val normalized = withContext(Dispatchers.Default) { backupText.trim() }
+                                if (normalized.isEmpty()) {
+                                    snackbarHostState.showSnackbar("محتوى النسخة الاحتياطية فارغ.")
+                                } else {
+                                    val encrypted = withContext(Dispatchers.Default) {
+                                        BackupManager.isEncryptedBackup(normalized)
+                                    }
+                                    restoreJsonText = normalized
+                                    if (encrypted) {
+                                        viewModel.restoreBackupJson(normalized, passphrase)
+                                        showRestoreDialog = false
+                                        clearRestoreInputs()
+                                    } else {
+                                        showRestoreDialog = false
+                                        showLegacyRestoreWarning = true
+                                    }
+                                }
                             }
                         }
                     },
-                    enabled = restoreJsonText.isNotBlank()
+                    enabled = restoreJsonText.isNotEmpty()
                 ) {
                     Text("استعادة الآن")
                 }
