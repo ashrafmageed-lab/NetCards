@@ -38,5 +38,7 @@ class PinAttemptStateMacInstrumentedTest {
         assertFalse(protector.hasKey())
         val signatureAfterKeyLoss = protector.sign(payload)
         assertTrue(protector.verify(payload, signatureAfterKeyLoss))
+        val recreatedKey = keyStore.getKey(alias, null) as SecretKey
+        assertNull("Recreated Keystore HMAC key must not be exportable", recreatedKey.encoded)
     }
 }
