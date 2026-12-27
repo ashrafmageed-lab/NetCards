@@ -646,7 +646,7 @@ fun CategoryDetailView(
                     onDelete = { onDeleteCard(card) }
                 )
             }
-            if (cards.size < categoryWithStats.totalCount) {
+            if (cards.isNotEmpty() && cards.size < categoryWithStats.totalCount) {
                 item {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
