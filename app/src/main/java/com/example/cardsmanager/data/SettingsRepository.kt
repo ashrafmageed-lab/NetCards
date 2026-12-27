@@ -230,9 +230,10 @@ class SettingsRepository internal constructor(
             return duration
         }
 
+        // Corrupt/stale elapsed deadlines must never create a lockout longer than the cap.
         val storedRemaining = (
             prefs.getLong(KEY_PIN_LOCKOUT_UNTIL_ELAPSED, 0L) - now
-        ).coerceAtLeast(0L)
+        ).coerceIn(0L, PIN_LOCKOUT_MAX_MS)
         return maxOf(storedRemaining, fallbackRemaining)
     }
 
