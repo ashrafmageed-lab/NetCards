@@ -94,6 +94,8 @@ class SettingsRepositoryRobolectricTest {
 
         val recreatedRepository = SettingsRepository(context, timeSource)
         assertEquals(30L, recreatedRepository.getPinLockoutRemainingSeconds())
+        assertFalse(recreatedRepository.verifyPin("0000"))
+        assertEquals(30L, recreatedRepository.getPinLockoutRemainingSeconds())
 
         timeSource.advanceBy(30_000L)
         assertEquals(0L, recreatedRepository.getPinLockoutRemainingSeconds())
@@ -149,6 +151,10 @@ class SettingsRepositoryRobolectricTest {
 
         assertFalse(repository.verifyPin("0000"))
         assertEquals(600L, repository.getPinLockoutRemainingSeconds())
+
+        timeSource.advanceBy(600_000L)
+        assertTrue(repository.verifyPin("4826"))
+        assertEquals(0L, repository.getPinLockoutRemainingSeconds())
     }
 
     @Test
