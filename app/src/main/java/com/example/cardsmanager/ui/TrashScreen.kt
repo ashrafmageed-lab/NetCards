@@ -53,11 +53,13 @@ import com.example.ui.theme.SuccessGreen
 @Composable
 fun TrashScreen(
     trashCards: List<CardEntity>,
+    totalCount: Int,
     categories: List<CategoryEntity>,
     onRestoreCard: (cardId: Long) -> Unit,
     onRestoreAll: () -> Unit,
     onDeletePermanently: (card: CardEntity) -> Unit,
     onEmptyTrash: () -> Unit,
+    onLoadMore: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -134,7 +136,7 @@ fun TrashScreen(
                     }
                 }
 
-                if (trashCards.isEmpty()) {
+                if (trashCards.isEmpty() && totalCount == 0) {
                     item {
                         EmptyStateView(
                             icon = Icons.Default.DeleteForever,
@@ -143,6 +145,9 @@ fun TrashScreen(
                         )
                     }
                 } else {
+                    if (trashCards.isEmpty()) {
+                        item { Text("جارٍ تحميل عناصر سلة المهملات...", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
                     items(trashCards, key = { it.id }) { card ->
                         val catName = categories.find { it.id == card.categoryId }?.name ?: "فئة"
 
@@ -152,6 +157,24 @@ fun TrashScreen(
                             onRestore = { onRestoreCard(card.id) },
                             onDeletePermanently = { cardToDeletePermanently = card }
                         )
+                    }
+                    if (trashCards.size < totalCount) {
+                        item {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    "تم عرض ${trashCards.size} من ${totalCount} كارت",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                OutlinedButton(onClick = onLoadMore) {
+                                    Text("تحميل 100 كارت إضافي")
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -165,7 +188,7 @@ fun TrashScreen(
     if (showEmptyConfirmDialog) {
         ConfirmDialog(
             title = "تفريغ سلة المهملات نهائياً",
-            message = "تحذير: سيتم حذف جميع الكروت في سلة المهملات (${trashCards.size} كارت) بشكل نهائي ولا يمكن استرجاعها بعدها.",
+            message = "تحذير: سيتم حذف جميع الكروت في سلة المهملات (${totalCount} كارت) بشكل نهائي ولا يمكن استرجاعها بعدها.",
             confirmText = "حذف نهائي",
             isDestructive = true,
             onConfirm = {
