@@ -18,6 +18,24 @@ data class StableCardImport(val categoryStableId: String, val card: CardEntity)
 interface CardsDao {
     @Query("SELECT * FROM categories ORDER BY sortOrder ASC, id ASC")
     fun getAllCategories(): Flow<List<CategoryEntity>>
+
+    @Query("""
+        SELECT
+            c.id AS category_id,
+            c.name AS category_name,
+            c.colorArgb AS category_colorArgb,
+            c.sortOrder AS category_sortOrder,
+            c.createdAt AS category_createdAt,
+            c.stableId AS category_stableId,
+            SUM(CASE WHEN cards.status = 'AVAILABLE' THEN 1 ELSE 0 END) AS availableCount,
+            SUM(CASE WHEN cards.status = 'ISSUED' THEN 1 ELSE 0 END) AS issuedCount,
+            COUNT(cards.id) AS totalCount
+        FROM categories AS c
+        LEFT JOIN cards ON cards.categoryId = c.id
+        GROUP BY c.id
+        ORDER BY c.sortOrder ASC, c.id ASC
+    """)
+    fun getCategoryStats(): Flow<List<CategoryStatsProjection>>
     @Query("SELECT * FROM categories WHERE id = :id LIMIT 1")
     suspend fun getCategoryById(id: Long): CategoryEntity?
     @Query("SELECT * FROM categories WHERE stableId = :stableId LIMIT 1")
