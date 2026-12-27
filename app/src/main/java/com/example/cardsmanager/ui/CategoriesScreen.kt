@@ -404,6 +404,7 @@ fun CategoriesScreen(
                     mode = PinMode.UNLOCK,
                     title = "تأكيد المسؤول قبل تصدير الكروت",
                     verifyPinAgainst = viewModel::verifyAdminPin,
+                    getPinLockoutRemainingSeconds = viewModel::getAdminPinLockoutRemainingSeconds,
                     onPinSuccess = {
                         showExportPinDialog = false
                         val export = exportAwaitingPin
