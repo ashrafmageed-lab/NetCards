@@ -759,6 +759,7 @@ fun SettingsScreen(
                     mode = PinMode.UNLOCK,
                     title = "أدخل PIN الحالي لتغييره",
                     verifyPinAgainst = viewModel::verifyPin,
+                    getPinLockoutRemainingSeconds = viewModel::getPinLockoutRemainingSeconds,
                     onPinSuccess = {
                         showVerifyPinBeforeChangeDialog = false
                         showSetPinDialog = true
