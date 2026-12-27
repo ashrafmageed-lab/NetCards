@@ -143,7 +143,7 @@ fun TrashScreen(
                         )
                     }
                 } else {
-                    items(trashCards) { card ->
+                    items(trashCards, key = { it.id }) { card ->
                         val catName = categories.find { it.id == card.categoryId }?.name ?: "فئة"
 
                         TrashCardRow(
