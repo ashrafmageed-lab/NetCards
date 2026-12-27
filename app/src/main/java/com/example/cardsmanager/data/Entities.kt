@@ -1,6 +1,7 @@
 package com.example.cardsmanager.data
 
 import androidx.room.ColumnInfo
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -104,6 +105,14 @@ data class CardEntity(
         stableId = stableId
     )
 }
+
+data class CategoryStatsProjection(
+    @Embedded(prefix = "category_")
+    val category: CategoryEntity,
+    val availableCount: Int,
+    val issuedCount: Int,
+    val totalCount: Int
+)
 
 data class CategoryWithStats(
     val category: CategoryEntity,
