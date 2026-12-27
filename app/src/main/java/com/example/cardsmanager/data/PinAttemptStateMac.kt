@@ -29,8 +29,8 @@ internal class AndroidKeystorePinAttemptStateMac : PinAttemptStateMac {
         return try {
             calculateMac(payload, getOrCreateKey())
         } catch (error: KeyPermanentlyInvalidatedException) {
-            // The caller reaches this path only after it has failed closed on verification.
-            // Replace the unusable per-install key so the bounded recovery state can be persisted.
+            // Replace an unusable per-install key so the caller can persist its current state.
+            // When authentication failed, SettingsRepository supplies the bounded fail-closed state.
             synchronized(KEY_LOCK) {
                 loadKeyStore().deleteEntry(KEY_ALIAS)
                 calculateMac(payload, generateKey())
