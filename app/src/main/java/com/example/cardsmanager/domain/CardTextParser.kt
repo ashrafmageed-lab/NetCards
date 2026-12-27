@@ -45,6 +45,9 @@ object CardTextParser {
                 "عدد أسطر الاستيراد يتجاوز الحد المسموح ($MAX_IMPORT_LINES)"
             }
             val lineNumber = totalLinesCount
+            require(rawLine.length <= MAX_IMPORT_LINE_CHARS) {
+                "طول أحد أسطر الاستيراد يتجاوز الحد المسموح"
+            }
             val trimmed = rawLine.trim()
 
             // Skip empty lines and comment lines
@@ -119,6 +122,7 @@ object CardTextParser {
 
     private const val MAX_IMPORT_CHARS = 10 * 1024 * 1024
     private const val MAX_IMPORT_LINES = 100_000
+    private const val MAX_IMPORT_LINE_CHARS = 64 * 1024
 
     private val USER_HEADERS = setOf("username", "user", "name", "مستخدم", "اسم المستخدم")
     private val PASS_HEADERS = setOf("password", "pass", "pwd", "كلمة المرور", "باسورد", "رمز")
