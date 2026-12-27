@@ -118,27 +118,40 @@ class CategoriesViewModel @Inject constructor(
 
     fun importBatch(categoryId: Long, rawText: String, replaceExisting: Boolean) {
         viewModelScope.launch {
-            val parseResult = withContext(Dispatchers.Default) {
-                CardTextParser.parse(rawText)
-            }
-            val invalidLines = parseResult.invalidLines.toMutableList()
-            if (replaceExisting && parseResult.validCards.isEmpty() && invalidLines.isEmpty()) {
-                invalidLines += CardTextParser.InvalidLine(
-                    lineNumber = 0,
-                    rawContent = "",
-                    reason = "لم يتم الاستبدال لأن الملف لا يحتوي كروتًا صالحة."
+            try {
+                val parseResult = withContext(Dispatchers.Default) {
+                    CardTextParser.parse(rawText)
+                }
+                val invalidLines = parseResult.invalidLines.toMutableList()
+                if (replaceExisting && parseResult.validCards.isEmpty() && invalidLines.isEmpty()) {
+                    invalidLines += CardTextParser.InvalidLine(
+                        lineNumber = 0,
+                        rawContent = "",
+                        reason = "لم يتم الاستبدال لأن الملف لا يحتوي كروتًا صالحة."
+                    )
+                }
+                val summary = repository.importCardsBatch(
+                    categoryId = categoryId,
+                    parsedCards = parseResult.validCards,
+                    replaceExisting = replaceExisting,
+                    invalidRowCount = invalidLines.size
+                )
+                _importSummary.value = Pair(
+                    summary.copy(duplicateSkippedCount = summary.duplicateSkippedCount + parseResult.duplicateCountInFile),
+                    invalidLines
+                )
+            } catch (error: Exception) {
+                _importSummary.value = Pair(
+                    BatchImportSummary(0, 0, 0),
+                    listOf(
+                        CardTextParser.InvalidLine(
+                            lineNumber = 0,
+                            rawContent = "",
+                            reason = error.message ?: "تعذر تحليل أو استيراد النص"
+                        )
+                    )
                 )
             }
-            val summary = repository.importCardsBatch(
-                categoryId = categoryId,
-                parsedCards = parseResult.validCards,
-                replaceExisting = replaceExisting,
-                invalidRowCount = invalidLines.size
-            )
-            _importSummary.value = Pair(
-                summary.copy(duplicateSkippedCount = summary.duplicateSkippedCount + parseResult.duplicateCountInFile),
-                invalidLines
-            )
         }
     }
 
