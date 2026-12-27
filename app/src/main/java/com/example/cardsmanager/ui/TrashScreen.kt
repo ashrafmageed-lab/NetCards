@@ -158,7 +158,7 @@ fun TrashScreen(
                             onDeletePermanently = { cardToDeletePermanently = card }
                         )
                     }
-                    if (trashCards.size < totalCount) {
+                    if (trashCards.isNotEmpty() && trashCards.size < totalCount) {
                         item {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
