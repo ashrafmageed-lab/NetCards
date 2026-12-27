@@ -241,7 +241,7 @@ fun CategoriesScreen(
                             )
                         }
                     } else {
-                        items(categoriesWithStats) { item ->
+                        items(categoriesWithStats, key = { it.category.id }) { item ->
                             CategoryManageItemCard(
                                 categoryWithStats = item,
                                 onClick = { viewModel.selectCategory(item.category.id) },
