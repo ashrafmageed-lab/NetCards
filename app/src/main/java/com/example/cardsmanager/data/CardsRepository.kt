@@ -25,13 +25,8 @@ class CardsRepository(private val dao: CardsDao) {
         return dao.getCardsByCategory(categoryId)
     }
 
-    fun searchIssuedCards(query: String): Flow<List<CardEntity>> {
-        return if (query.isBlank()) {
-            dao.getIssuedCards()
-        } else {
-            dao.searchIssuedCards(query.trim())
-        }
-    }
+    fun searchIssuedCards(query: String, categoryId: Long?): Flow<List<CardEntity>> =
+        dao.searchIssuedCards(query.trim(), categoryId)
 
     fun getCategoriesWithStats(): Flow<List<CategoryWithStats>> =
         dao.getCategoryStats().map { rows ->
