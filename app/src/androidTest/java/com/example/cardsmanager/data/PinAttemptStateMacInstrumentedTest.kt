@@ -29,10 +29,14 @@ class PinAttemptStateMacInstrumentedTest {
         assertFalse(protector.verify(payload, modifiedSignature))
 
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val storedKey = keyStore.getKey(
-            "netcards.pin-attempt-state.hmac.v1",
-            null
-        ) as SecretKey
+        val alias = "netcards.pin-attempt-state.hmac.v1"
+        val storedKey = keyStore.getKey(alias, null) as SecretKey
         assertNull("Keystore HMAC key must not be exportable", storedKey.encoded)
+
+        // Simulate per-install key loss. The protector must create a new non-exportable key.
+        keyStore.deleteEntry(alias)
+        assertFalse(protector.hasKey())
+        val signatureAfterKeyLoss = protector.sign(payload)
+        assertTrue(protector.verify(payload, signatureAfterKeyLoss))
     }
 }
