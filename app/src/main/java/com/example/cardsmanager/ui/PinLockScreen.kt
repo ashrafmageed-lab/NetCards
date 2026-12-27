@@ -61,36 +61,39 @@ enum class PinMode {
 fun PinLockScreen(
     mode: PinMode,
     title: String = if (mode == PinMode.UNLOCK) "أدخل رمز PIN للمتابعة" else "تعيين رمز PIN جديد",
-    onPinSuccess: (pin: String) -> Unit,
+    onPinSuccess: suspend (pin: String) -> Unit,
     onCancel: (() -> Unit)? = null,
-    verifyPinAgainst: ((String) -> Boolean)? = null,
+    verifyPinAgainst: (suspend (String) -> Boolean)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var enteredPin by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isProcessing by remember { mutableStateOf(false) }
     val shakeOffset = remember { Animatable(0f) }
 
     val pinLength = 4
 
     fun onDigitPress(digit: String) {
-        if (enteredPin.length < pinLength) {
+        if (!isProcessing && enteredPin.length < pinLength) {
             HapticHelper.performClick(context)
             errorMessage = null
             val newPin = enteredPin + digit
             enteredPin = newPin
 
             if (newPin.length == pinLength) {
-                if (mode == PinMode.UNLOCK) {
-                    val isValid = verifyPinAgainst?.invoke(newPin) ?: true
-                    if (isValid) {
-                        HapticHelper.performSuccess(context)
-                        onPinSuccess(newPin)
-                    } else {
-                        HapticHelper.performWarning(context)
-                        errorMessage = "رمز PIN غير صحيح، حاول مجدداً"
-                        scope.launch {
+                isProcessing = true
+                scope.launch {
+                    try {
+                        val isValid = mode != PinMode.UNLOCK ||
+                            (verifyPinAgainst?.invoke(newPin) ?: true)
+                        if (isValid) {
+                            HapticHelper.performSuccess(context)
+                            onPinSuccess(newPin)
+                        } else {
+                            HapticHelper.performWarning(context)
+                            errorMessage = "رمز PIN غير صحيح، حاول مجدداً"
                             enteredPin = ""
                             shakeOffset.animateTo(20f, tween(50))
                             shakeOffset.animateTo(-20f, tween(50))
@@ -98,17 +101,21 @@ fun PinLockScreen(
                             shakeOffset.animateTo(-10f, tween(50))
                             shakeOffset.animateTo(0f, tween(50))
                         }
+                    } catch (error: kotlinx.coroutines.CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        errorMessage = "تعذر التحقق من PIN. حاول مرة أخرى."
+                        enteredPin = ""
+                    } finally {
+                        isProcessing = false
                     }
-                } else {
-                    HapticHelper.performSuccess(context)
-                    onPinSuccess(newPin)
                 }
             }
         }
     }
 
     fun onDeletePress() {
-        if (enteredPin.isNotEmpty()) {
+        if (!isProcessing && enteredPin.isNotEmpty()) {
             HapticHelper.performClick(context)
             enteredPin = enteredPin.dropLast(1)
             errorMessage = null
