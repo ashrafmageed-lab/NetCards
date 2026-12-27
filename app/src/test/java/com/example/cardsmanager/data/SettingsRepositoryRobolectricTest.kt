@@ -2,6 +2,7 @@ package com.example.cardsmanager.data
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -17,6 +18,7 @@ class SettingsRepositoryRobolectricTest {
 
     private lateinit var context: Context
     private lateinit var repository: SettingsRepository
+    private lateinit var timeSource: FakePinAttemptTimeSource
 
     @Before
     fun setUp() {
@@ -25,7 +27,8 @@ class SettingsRepositoryRobolectricTest {
             .edit()
             .clear()
             .commit()
-        repository = SettingsRepository(context)
+        timeSource = FakePinAttemptTimeSource()
+        repository = SettingsRepository(context, timeSource)
     }
 
     @Test
@@ -77,9 +80,113 @@ class SettingsRepositoryRobolectricTest {
         assertTrue(repository.verifyPin("4826"))
     }
 
+    @Test
+    fun failedAttemptsPersistAndApplyProgressiveCooldown() {
+        repository.setPin("4826")
+
+        repeat(4) {
+            assertFalse(repository.verifyPin("0000"))
+        }
+        assertEquals(0L, repository.getPinLockoutRemainingSeconds())
+
+        assertFalse(repository.verifyPin("0000"))
+        assertEquals(30L, repository.getPinLockoutRemainingSeconds())
+
+        val recreatedRepository = SettingsRepository(context, timeSource)
+        assertEquals(30L, recreatedRepository.getPinLockoutRemainingSeconds())
+
+        timeSource.advanceBy(30_000L)
+        assertEquals(0L, recreatedRepository.getPinLockoutRemainingSeconds())
+        assertFalse(recreatedRepository.verifyPin("0000"))
+        assertEquals(60L, recreatedRepository.getPinLockoutRemainingSeconds())
+    }
+
+    @Test
+    fun activeCooldownIsRearmedAfterDeviceReboot() {
+        repository.setPin("4826")
+        repeat(5) {
+            assertFalse(repository.verifyPin("0000"))
+        }
+        assertEquals(30L, repository.getPinLockoutRemainingSeconds())
+
+        timeSource.reboot()
+        assertEquals(30L, repository.getPinLockoutRemainingSeconds())
+
+        timeSource.advanceBy(10_000L)
+        assertEquals(20L, repository.getPinLockoutRemainingSeconds())
+    }
+
+    @Test
+    fun successfulVerificationClearsFailureCounterAndCooldown() {
+        repository.setPin("4826")
+        repeat(4) {
+            assertFalse(repository.verifyPin("0000"))
+        }
+
+        assertTrue(repository.verifyPin("4826"))
+        assertEquals(0L, repository.getPinLockoutRemainingSeconds())
+
+        repeat(4) {
+            assertFalse(repository.verifyPin("0000"))
+        }
+        assertEquals(0L, repository.getPinLockoutRemainingSeconds())
+        assertFalse(repository.verifyPin("0000"))
+        assertEquals(30L, repository.getPinLockoutRemainingSeconds())
+    }
+
+    @Test
+    fun cooldownCapsAtTenMinutesAndNeverCreatesPermanentLockout() {
+        repository.setPin("4826")
+        val expectedSeconds = listOf(0L, 0L, 0L, 0L, 30L, 60L, 120L, 240L, 480L, 600L)
+
+        expectedSeconds.forEach { expected ->
+            assertFalse(repository.verifyPin("0000"))
+            assertEquals(expected, repository.getPinLockoutRemainingSeconds())
+            if (expected > 0L) {
+                timeSource.advanceBy(expected * 1_000L)
+            }
+        }
+
+        assertFalse(repository.verifyPin("0000"))
+        assertEquals(600L, repository.getPinLockoutRemainingSeconds())
+    }
+
+    @Test
+    fun settingANewPinClearsPriorFailureHistory() {
+        repository.setPin("4826")
+        repeat(4) {
+            assertFalse(repository.verifyPin("0000"))
+        }
+
+        repository.setPin("1357")
+        repeat(4) {
+            assertFalse(repository.verifyPin("0000"))
+        }
+        assertEquals(0L, repository.getPinLockoutRemainingSeconds())
+        assertTrue(repository.verifyPin("1357"))
+    }
+
     private fun savedPin(): String =
         context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
             .getString(SAVED_PIN_KEY, "") ?: ""
+
+    private class FakePinAttemptTimeSource(
+        private var elapsedMillis: Long = 10_000L,
+        private var currentBootCount: Int = 1
+    ) : PinAttemptTimeSource {
+        override fun elapsedRealtimeMillis(): Long = elapsedMillis
+
+        override fun bootCount(): Int = currentBootCount
+
+        fun advanceBy(millis: Long) {
+            elapsedMillis += millis
+        }
+
+        fun reboot() {
+            currentBootCount += 1
+            elapsedMillis = 1_000L
+        }
+    }
 
     private companion object {
         const val PREFERENCES_NAME = "hotspot_cards_prefs"
