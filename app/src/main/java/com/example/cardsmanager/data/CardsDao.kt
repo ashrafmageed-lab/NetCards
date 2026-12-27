@@ -232,9 +232,29 @@ interface CardsDao {
         return result
     }
 
+    @Query("SELECT COUNT(*) FROM categories")
+    suspend fun getBackupCategoryCount(): Int
+
+    @Query("SELECT COUNT(*) FROM cards")
+    suspend fun getBackupCardCount(): Int
+
     @Transaction
     suspend fun getBackupSnapshot(): BackupSnapshot =
         BackupSnapshot(getAllCategoriesList(), getAllCardsList())
+
+    // Reject oversized inventories before loading every credential row into memory.
+    // The transaction keeps the preflight counts and snapshot on one database view.
+    @Transaction
+    suspend fun getBackupSnapshotWithinLimits(maxCategories: Int, maxCards: Int): BackupSnapshot {
+        require(maxCategories >= 0 && maxCards >= 0) { "حدود النسخة الاحتياطية غير صالحة" }
+        require(getBackupCategoryCount() <= maxCategories) {
+            "عدد الفئات يتجاوز الحد المسموح للنسخة الاحتياطية"
+        }
+        require(getBackupCardCount() <= maxCards) {
+            "عدد الكروت يتجاوز الحد المسموح للنسخة الاحتياطية"
+        }
+        return BackupSnapshot(getAllCategoriesList(), getAllCardsList())
+    }
 
     @Transaction
     suspend fun importCardsBatchAtomically(
