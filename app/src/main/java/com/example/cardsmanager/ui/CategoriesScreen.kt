@@ -70,6 +70,12 @@ import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.SuccessGreen
 import kotlinx.coroutines.launch
 
+private data class PendingCardExport(
+    val categoryId: Long,
+    val availableOnly: Boolean,
+    val title: String
+)
+
 @Composable
 fun CategoriesScreen(
     viewModel: CategoriesViewModel,
@@ -96,8 +102,8 @@ fun CategoriesScreen(
     var showAddCardDialog by remember { mutableStateOf(false) }
     var showBatchRechargeDialog by remember { mutableStateOf(false) }
     var deletingCard by remember { mutableStateOf<CardEntity?>(null) }
-    var pendingExport by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var exportAwaitingPin by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingExport by remember { mutableStateOf<PendingCardExport?>(null) }
+    var exportAwaitingPin by remember { mutableStateOf<PendingCardExport?>(null) }
     var showExportPinDialog by remember { mutableStateOf(false) }
     var showPinSetupRequiredDialog by remember { mutableStateOf(false) }
     var pendingFileImportCategoryId by remember { mutableStateOf<Long?>(null) }
@@ -169,10 +175,11 @@ fun CategoriesScreen(
                     onAddCard = { showAddCardDialog = true },
                     onRecharge = { showBatchRechargeDialog = true },
                     onExport = {
-                        scope.launch {
-                            val text = viewModel.getCardsExportText(selectedCategoryWithStats.category.id, availableOnly = false)
-                            pendingExport = text to "تصدير كروت الفئة"
-                        }
+                        pendingExport = PendingCardExport(
+                            categoryId = selectedCategoryWithStats.category.id,
+                            availableOnly = false,
+                            title = "تصدير كروت الفئة"
+                        )
                     },
                     onPurge = { purgingCategory = selectedCategoryWithStats },
                     onDeleteCard = { deletingCard = it }
@@ -309,10 +316,11 @@ fun CategoriesScreen(
             availableCount = purgingCategory!!.availableCount,
             totalCount = purgingCategory!!.totalCount,
             onExportFirst = {
-                scope.launch {
-                    val exportText = viewModel.getCardsExportText(purgingCategory!!.category.id, availableOnly = true)
-                    pendingExport = exportText to "تصدير كروت قبل التفريغ"
-                }
+                pendingExport = PendingCardExport(
+                    categoryId = purgingCategory!!.category.id,
+                    availableOnly = true,
+                    title = "تصدير كروت قبل التفريغ"
+                )
             },
             onConfirmPurge = { includeIssued ->
                 viewModel.purgeCategory(purgingCategory!!.category.id, includeIssued)
@@ -401,7 +409,13 @@ fun CategoriesScreen(
                         val export = exportAwaitingPin
                         exportAwaitingPin = null
                         if (export != null) {
-                            WhatsAppShareHelper.shareViaChooser(context, export.first, export.second)
+                            scope.launch {
+                                val exportText = viewModel.getCardsExportText(
+                                    export.categoryId,
+                                    availableOnly = export.availableOnly
+                                )
+                                WhatsAppShareHelper.shareViaChooser(context, exportText, export.title)
+                            }
                         }
                     },
                     onCancel = {
