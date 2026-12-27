@@ -55,8 +55,8 @@ interface CardsDao {
 
     @Query("SELECT * FROM cards ORDER BY createdAt DESC")
     fun getAllCards(): Flow<List<CardEntity>>
-    @Query("SELECT * FROM cards WHERE categoryId = :categoryId ORDER BY status ASC, id ASC")
-    fun getCardsByCategory(categoryId: Long): Flow<List<CardEntity>>
+    @Query("SELECT * FROM cards WHERE categoryId = :categoryId ORDER BY status ASC, id ASC LIMIT :limit")
+    fun getCardsByCategory(categoryId: Long, limit: Int): Flow<List<CardEntity>>
     @Query("SELECT * FROM cards WHERE categoryId = :categoryId AND status = 'AVAILABLE' ORDER BY id ASC")
     fun getAvailableCardsByCategory(categoryId: Long): Flow<List<CardEntity>>
     @Query("SELECT * FROM cards WHERE categoryId = :categoryId AND status = 'AVAILABLE' ORDER BY id ASC")
@@ -75,8 +75,21 @@ interface CardsDao {
               OR plan LIKE '%' || :query || '%'
           )
         ORDER BY issuedAt DESC, id DESC
+        LIMIT :limit
     """)
-    fun searchIssuedCards(query: String, categoryId: Long?): Flow<List<CardEntity>>
+    fun searchIssuedCards(query: String, categoryId: Long?, limit: Int): Flow<List<CardEntity>>
+
+    @Query("""
+        SELECT COUNT(*) FROM cards
+        WHERE status = 'ISSUED'
+          AND (:categoryId IS NULL OR categoryId = :categoryId)
+          AND (
+              :query = ''
+              OR name LIKE '%' || :query || '%'
+              OR plan LIKE '%' || :query || '%'
+          )
+    """)
+    fun countSearchIssuedCards(query: String, categoryId: Long?): Flow<Int>
     @Query("SELECT * FROM cards")
     suspend fun getAllCardsList(): List<CardEntity>
     @Query("SELECT * FROM cards WHERE stableId = :stableId LIMIT 1")
@@ -273,8 +286,8 @@ interface CardsDao {
         clearAllCategories()
     }
 
-    @Query("SELECT * FROM cards WHERE status = 'TRASH' ORDER BY id DESC")
-    fun getTrashCards(): Flow<List<CardEntity>>
+    @Query("SELECT * FROM cards WHERE status = 'TRASH' ORDER BY id DESC LIMIT :limit")
+    fun getTrashCards(limit: Int): Flow<List<CardEntity>>
     @Query("SELECT COUNT(*) FROM cards WHERE status = 'TRASH'")
     fun countTrashCards(): Flow<Int>
     @Query("UPDATE cards SET status = 'TRASH' WHERE id = :cardId")
