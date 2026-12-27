@@ -118,7 +118,9 @@ class CategoriesViewModel @Inject constructor(
 
     fun importBatch(categoryId: Long, rawText: String, replaceExisting: Boolean) {
         viewModelScope.launch {
-            val parseResult = CardTextParser.parse(rawText)
+            val parseResult = withContext(Dispatchers.Default) {
+                CardTextParser.parse(rawText)
+            }
             val invalidLines = parseResult.invalidLines.toMutableList()
             if (replaceExisting && parseResult.validCards.isEmpty() && invalidLines.isEmpty()) {
                 invalidLines += CardTextParser.InvalidLine(
@@ -170,7 +172,9 @@ class CategoriesViewModel @Inject constructor(
         } else {
             repository.getAllCardsToExport(categoryId)
         }
-        return CardTextParser.exportToText(cards)
+        return withContext(Dispatchers.Default) {
+            CardTextParser.exportToText(cards)
+        }
     }
 
     private val _trashPageSize = MutableStateFlow(INITIAL_LIST_PAGE_SIZE)
