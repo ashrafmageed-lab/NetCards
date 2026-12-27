@@ -108,7 +108,7 @@ fun TrashScreen(
                     }
                 }
 
-                if (trashCards.isNotEmpty()) {
+                if (totalCount > 0) {
                     item {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -120,7 +120,7 @@ fun TrashScreen(
                             ) {
                                 Icon(Icons.Default.RestoreFromTrash, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("استعادة الكل (${trashCards.size})")
+                                Text("استعادة الكل (${totalCount})")
                             }
 
                             OutlinedButton(
