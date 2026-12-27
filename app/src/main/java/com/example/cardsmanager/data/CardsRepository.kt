@@ -21,12 +21,14 @@ class CardsRepository(private val dao: CardsDao) {
     val totalAvailableCount: Flow<Int> = dao.countTotalAvailable()
     val totalIssuedCount: Flow<Int> = dao.countTotalIssued()
 
-    fun getCardsByCategory(categoryId: Long): Flow<List<CardEntity>> {
-        return dao.getCardsByCategory(categoryId)
-    }
+    fun getCardsByCategory(categoryId: Long, limit: Int): Flow<List<CardEntity>> =
+        dao.getCardsByCategory(categoryId, limit)
 
-    fun searchIssuedCards(query: String, categoryId: Long?): Flow<List<CardEntity>> =
-        dao.searchIssuedCards(query.trim(), categoryId)
+    fun searchIssuedCards(query: String, categoryId: Long?, limit: Int): Flow<List<CardEntity>> =
+        dao.searchIssuedCards(query.trim(), categoryId, limit)
+
+    fun countSearchIssuedCards(query: String, categoryId: Long?): Flow<Int> =
+        dao.countSearchIssuedCards(query.trim(), categoryId)
 
     fun getCategoriesWithStats(): Flow<List<CategoryWithStats>> =
         dao.getCategoryStats().map { rows ->
@@ -141,7 +143,7 @@ class CardsRepository(private val dao: CardsDao) {
     }
 
     // --- Trash / Soft Delete ---
-    val trashCards: Flow<List<CardEntity>> = dao.getTrashCards()
+    fun getTrashCards(limit: Int): Flow<List<CardEntity>> = dao.getTrashCards(limit)
     val trashCount: Flow<Int> = dao.countTrashCards()
 
     suspend fun softDeleteCard(cardId: Long): Int = withContext(Dispatchers.IO) {
