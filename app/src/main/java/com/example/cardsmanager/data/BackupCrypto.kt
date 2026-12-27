@@ -46,7 +46,12 @@ object BackupCrypto {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, nonce))
         cipher.updateAAD(aad(ITERATIONS))
-        val encrypted = cipher.doFinal(plainJson.toByteArray(Charsets.UTF_8))
+        val plaintextBytes = plainJson.toByteArray(Charsets.UTF_8)
+        val encrypted = try {
+            cipher.doFinal(plaintextBytes)
+        } finally {
+            plaintextBytes.fill(0)
+        }
 
         return JSONObject().apply {
             put("format", FORMAT)
