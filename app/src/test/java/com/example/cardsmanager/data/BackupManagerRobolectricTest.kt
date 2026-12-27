@@ -405,4 +405,18 @@ class BackupManagerRobolectricTest {
         }.isFailure)
         assertEquals(0, destination.size())
     }
+
+    @Test
+    fun backupSnapshotWithinLimits_rejectsOversizedCountsBeforeReturningSnapshot() = runBlocking {
+        val categoryId = dao.insertCategory(CategoryEntity(name = "5GB"))
+        dao.insertCard(CardEntity(categoryId = categoryId, name = "user-1", password = "secret"))
+
+        val result = runCatching {
+            dao.getBackupSnapshotWithinLimits(maxCategories = 1, maxCards = 0)
+        }
+
+        assertTrue(result.isFailure)
+        assertEquals(1, dao.getBackupCardCount())
+    }
+
 }
