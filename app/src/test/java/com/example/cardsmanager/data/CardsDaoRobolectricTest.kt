@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -196,6 +197,47 @@ class CardsDaoRobolectricTest {
         assertTrue(failed)
         assertTrue(dao.getAllCategoriesList().isEmpty())
         assertTrue(dao.getAllCardsList().isEmpty())
+    }
+
+    @Test
+    fun searchIssuedCards_appliesSearchAndCategoryFilterInDatabase() = runBlocking {
+        val firstCategory = dao.insertCategory(CategoryEntity(name = "First"))
+        val secondCategory = dao.insertCategory(CategoryEntity(name = "Second"))
+
+        dao.insertCard(
+            CardEntity(
+                categoryId = firstCategory,
+                name = "alpha-user",
+                password = "secret-a",
+                plan = "5GB",
+                status = CardStatus.ISSUED.name,
+                issuedAt = 300L
+            )
+        )
+        dao.insertCard(
+            CardEntity(
+                categoryId = secondCategory,
+                name = "alpha-other",
+                password = "secret-b",
+                plan = "5GB",
+                status = CardStatus.ISSUED.name,
+                issuedAt = 200L
+            )
+        )
+        dao.insertCard(
+            CardEntity(
+                categoryId = firstCategory,
+                name = "available-alpha",
+                password = "secret-c",
+                plan = "5GB"
+            )
+        )
+
+        val firstCategoryResults = dao.searchIssuedCards("alpha", firstCategory).first()
+        assertEquals(listOf("alpha-user"), firstCategoryResults.map { it.name })
+
+        val secondCategoryResults = dao.searchIssuedCards("", secondCategory).first()
+        assertEquals(listOf("alpha-other"), secondCategoryResults.map { it.name })
     }
 
 }
