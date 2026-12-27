@@ -2,6 +2,10 @@ package com.example.cardsmanager.data
 
 import android.util.Base64
 import java.security.SecureRandom
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.StandardCharsets
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
@@ -74,13 +78,25 @@ object BackupCrypto {
             "بيانات النسخة المشفرة غير مكتملة"
         }
 
-        return try {
+        val plaintextBytes = try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, deriveKey(passphrase, salt, iterations), GCMParameterSpec(TAG_BITS, nonce))
             cipher.updateAAD(aad(iterations))
-            String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+            cipher.doFinal(ciphertext)
         } catch (_: AEADBadTagException) {
             throw SecurityException("عبارة التشفير غير صحيحة أو تم العبث بملف النسخة الاحتياطية")
+        }
+
+        return try {
+            StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(plaintextBytes))
+                .toString()
+        } catch (_: CharacterCodingException) {
+            throw SecurityException("محتوى النسخة المشفرة يحتوي نص UTF-8 غير صالح")
+        } finally {
+            plaintextBytes.fill(0)
         }
     }
 
