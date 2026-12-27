@@ -19,6 +19,7 @@ class SettingsRepositoryRobolectricTest {
     private lateinit var context: Context
     private lateinit var repository: SettingsRepository
     private lateinit var timeSource: FakePinAttemptTimeSource
+    private lateinit var pinAttemptStateMac: FakePinAttemptStateMac
 
     @Before
     fun setUp() {
@@ -28,7 +29,8 @@ class SettingsRepositoryRobolectricTest {
             .clear()
             .commit()
         timeSource = FakePinAttemptTimeSource()
-        repository = SettingsRepository(context, timeSource)
+        pinAttemptStateMac = FakePinAttemptStateMac()
+        repository = SettingsRepository(context, timeSource, pinAttemptStateMac)
     }
 
     @Test
@@ -92,7 +94,7 @@ class SettingsRepositoryRobolectricTest {
         assertFalse(repository.verifyPin("0000"))
         assertEquals(30L, repository.getPinLockoutRemainingSeconds())
 
-        val recreatedRepository = SettingsRepository(context, timeSource)
+        val recreatedRepository = SettingsRepository(context, timeSource, pinAttemptStateMac)
         assertEquals(30L, recreatedRepository.getPinLockoutRemainingSeconds())
         assertFalse(recreatedRepository.verifyPin("0000"))
         assertEquals(30L, recreatedRepository.getPinLockoutRemainingSeconds())
@@ -166,10 +168,68 @@ class SettingsRepositoryRobolectricTest {
 
         context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putLong("pin_lockout_until_elapsed", Long.MAX_VALUE)
+            .putString("pin_attempt_state_v1", "AAAA")
             .commit()
 
         assertEquals(600L, repository.getPinLockoutRemainingSeconds())
+    }
+
+
+    @Test
+    fun tamperedAttemptStateMacFailsClosed() {
+        repository.setPin("4826")
+        repeat(5) { assertFalse(repository.verifyPin("0000")) }
+
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString("pin_attempt_state_mac_v1", "AAAA")
+            .commit()
+
+        assertEquals(600L, repository.getPinLockoutRemainingSeconds())
+        assertFalse(repository.verifyPin("4826"))
+    }
+
+    @Test
+    fun missingAuthenticatedAttemptRecordWhileKeyExistsFailsClosed() {
+        repository.setPin("4826")
+
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove("pin_attempt_state_v1")
+            .remove("pin_attempt_state_mac_v1")
+            .commit()
+
+        assertEquals(600L, repository.getPinLockoutRemainingSeconds())
+        assertFalse(repository.verifyPin("4826"))
+    }
+
+    @Test
+    fun missingKeystoreKeyWithPersistedRecordFailsClosedAndRekeys() {
+        repository.setPin("4826")
+        pinAttemptStateMac.clearKey()
+
+        assertEquals(600L, repository.getPinLockoutRemainingSeconds())
+        assertTrue(pinAttemptStateMac.hasKey())
+
+        val recreatedRepository = SettingsRepository(context, timeSource, pinAttemptStateMac)
+        assertEquals(600L, recreatedRepository.getPinLockoutRemainingSeconds())
+    }
+
+    @Test
+    fun legacyUnsignedAttemptStateMigratesWithConservativeCooldown() {
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt("pin_failed_attempts", 5)
+            .putLong("pin_lockout_until_elapsed", 0L)
+            .putInt("pin_lockout_boot_count", timeSource.bootCount())
+            .commit()
+
+        assertEquals(600L, repository.getPinLockoutRemainingSeconds())
+
+        val prefs = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        assertTrue(prefs.contains("pin_attempt_state_v1"))
+        assertTrue(prefs.contains("pin_attempt_state_mac_v1"))
+        assertFalse(prefs.contains("pin_failed_attempts"))
     }
 
     @Test
@@ -190,6 +250,39 @@ class SettingsRepositoryRobolectricTest {
     private fun savedPin(): String =
         context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
             .getString(SAVED_PIN_KEY, "") ?: ""
+
+
+    private class FakePinAttemptStateMac : PinAttemptStateMac {
+        private var key: javax.crypto.SecretKey? = null
+
+        override fun hasKey(): Boolean = key != null
+
+        override fun sign(payload: ByteArray): ByteArray {
+            val activeKey = key ?: javax.crypto.spec.SecretKeySpec(
+                ByteArray(32) { 0x5A.toByte() },
+                "HmacSHA256"
+            ).also { key = it }
+            val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+            mac.init(activeKey)
+            return mac.doFinal(payload)
+        }
+
+        override fun verify(payload: ByteArray, signature: ByteArray): Boolean {
+            val activeKey = key ?: return false
+            val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+            mac.init(activeKey)
+            val expected = mac.doFinal(payload)
+            return try {
+                java.security.MessageDigest.isEqual(expected, signature)
+            } finally {
+                expected.fill(0)
+            }
+        }
+
+        fun clearKey() {
+            key = null
+        }
+    }
 
     private class FakePinAttemptTimeSource(
         private var elapsedMillis: Long = 10_000L,
