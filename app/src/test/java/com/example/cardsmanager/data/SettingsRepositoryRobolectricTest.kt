@@ -158,6 +158,21 @@ class SettingsRepositoryRobolectricTest {
     }
 
     @Test
+    fun corruptedPersistedDeadlineCannotExceedTenMinuteCap() {
+        repository.setPin("4826")
+        repeat(5) {
+            assertFalse(repository.verifyPin("0000"))
+        }
+
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putLong("pin_lockout_until_elapsed", Long.MAX_VALUE)
+            .commit()
+
+        assertEquals(600L, repository.getPinLockoutRemainingSeconds())
+    }
+
+    @Test
     fun settingANewPinClearsPriorFailureHistory() {
         repository.setPin("4826")
         repeat(4) {
