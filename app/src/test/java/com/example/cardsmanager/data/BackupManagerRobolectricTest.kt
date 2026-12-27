@@ -419,4 +419,14 @@ class BackupManagerRobolectricTest {
         assertEquals(1, dao.getBackupCardCount())
     }
 
+
+    @Test
+    fun restoreBackupJson_rejectsOversizedEnvelopeBeforeParsing() = runBlocking {
+        val oversized = "a".repeat(BackupManager.MAX_ENVELOPE_CHARS + 1)
+        val result = BackupManager.restoreBackupJson(dao, oversized, allowLegacyPlaintext = true)
+        assertTrue(result.isFailure)
+        assertTrue(dao.getAllCategoriesList().isEmpty())
+        assertTrue(dao.getAllCardsList().isEmpty())
+    }
+
 }
