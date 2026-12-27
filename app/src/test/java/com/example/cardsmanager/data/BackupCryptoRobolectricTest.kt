@@ -98,7 +98,7 @@ class BackupCryptoRobolectricTest {
         } finally {
             keyBytes.fill(0)
             spec.clearPassword()
-            passwordChars.fill('\\u0000')
+            passwordChars.fill('\u0000')
         }
 
         return JSONObject().apply {
