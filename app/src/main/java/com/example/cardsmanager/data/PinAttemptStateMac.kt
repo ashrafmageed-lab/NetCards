@@ -1,6 +1,7 @@
 package com.example.cardsmanager.data
 
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -24,7 +25,18 @@ internal class AndroidKeystorePinAttemptStateMac : PinAttemptStateMac {
         keyStore.containsAlias(KEY_ALIAS) && keyStore.getKey(KEY_ALIAS, null) is SecretKey
     }
 
-    override fun sign(payload: ByteArray): ByteArray = calculateMac(payload, getOrCreateKey())
+    override fun sign(payload: ByteArray): ByteArray {
+        return try {
+            calculateMac(payload, getOrCreateKey())
+        } catch (error: KeyPermanentlyInvalidatedException) {
+            // The caller reaches this path only after it has failed closed on verification.
+            // Replace the unusable per-install key so the bounded recovery state can be persisted.
+            synchronized(KEY_LOCK) {
+                loadKeyStore().deleteEntry(KEY_ALIAS)
+                calculateMac(payload, generateKey())
+            }
+        }
+    }
 
     override fun verify(payload: ByteArray, signature: ByteArray): Boolean {
         if (signature.size != MAC_BYTES) return false
@@ -44,21 +56,23 @@ internal class AndroidKeystorePinAttemptStateMac : PinAttemptStateMac {
     }
 
     private fun getOrCreateKey(): SecretKey = synchronized(KEY_LOCK) {
-        getExistingKey() ?: run {
-            val generator = KeyGenerator.getInstance(
-                KeyProperties.KEY_ALGORITHM_HMAC_SHA256,
-                ANDROID_KEYSTORE
-            )
-            val spec = KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
-                KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
-            )
-                .setKeySize(256)
-                .setDigests(KeyProperties.DIGEST_SHA256)
-                .build()
-            generator.init(spec)
-            generator.generateKey()
-        }
+        getExistingKey() ?: generateKey()
+    }
+
+    private fun generateKey(): SecretKey {
+        val generator = KeyGenerator.getInstance(
+            KeyProperties.KEY_ALGORITHM_HMAC_SHA256,
+            ANDROID_KEYSTORE
+        )
+        val spec = KeyGenParameterSpec.Builder(
+            KEY_ALIAS,
+            KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
+        )
+            .setKeySize(256)
+            .setDigests(KeyProperties.DIGEST_SHA256)
+            .build()
+        generator.init(spec)
+        return generator.generateKey()
     }
 
     private fun calculateMac(payload: ByteArray, key: SecretKey): ByteArray {
