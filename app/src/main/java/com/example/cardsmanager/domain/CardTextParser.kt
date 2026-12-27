@@ -62,7 +62,7 @@ object CardTextParser {
             val parts = trimmed.split(delimiter).map { it.trim() }
 
             // Check if this is a header line (e.g. "username,password,plan")
-            if (index == 0 && isHeaderLine(parts)) {
+            if (lineNumber == 1 && isHeaderLine(parts)) {
                 continue
             }
 
