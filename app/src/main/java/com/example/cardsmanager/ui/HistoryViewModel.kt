@@ -33,19 +33,35 @@ class HistoryViewModel @Inject constructor(
         emptyList()
     )
 
+    private val _pageSize = MutableStateFlow(INITIAL_LIST_PAGE_SIZE)
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val issuedCardsList: StateFlow<List<CardEntity>> =
-        _searchQuery.flatMapLatest { query ->
-            repository.searchIssuedCards(query)
-        }.combine(_selectedCategoryFilter) { cards, filterId ->
-            if (filterId == null) cards else cards.filter { it.categoryId == filterId }
+        combine(_searchQuery, _selectedCategoryFilter, _pageSize) { query, categoryId, limit ->
+            Triple(query, categoryId, limit)
+        }.flatMapLatest { (query, categoryId, limit) ->
+            repository.searchIssuedCards(query, categoryId, limit)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val issuedCardsCount: StateFlow<Int> =
+        combine(_searchQuery, _selectedCategoryFilter) { query, categoryId ->
+            query to categoryId
+        }.flatMapLatest { (query, categoryId) ->
+            repository.countSearchIssuedCards(query, categoryId)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    fun loadMoreIssuedCards() {
+        _pageSize.value += LIST_PAGE_SIZE
+    }
+
     fun onSearchQueryChange(query: String) {
+        if (_searchQuery.value != query) _pageSize.value = INITIAL_LIST_PAGE_SIZE
         _searchQuery.value = query
     }
 
     fun onCategoryFilterChange(categoryId: Long?) {
+        if (_selectedCategoryFilter.value != categoryId) _pageSize.value = INITIAL_LIST_PAGE_SIZE
         _selectedCategoryFilter.value = categoryId
     }
 
@@ -60,4 +76,9 @@ class HistoryViewModel @Inject constructor(
             repository.deleteCard(card)
         }
     }
+    private companion object {
+        const val INITIAL_LIST_PAGE_SIZE = 100
+        const val LIST_PAGE_SIZE = 100
+    }
+
 }

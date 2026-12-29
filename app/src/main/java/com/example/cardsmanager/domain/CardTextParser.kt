@@ -26,17 +26,28 @@ object CardTextParser {
      * Parses raw input text into cards, detecting delimiters and ignoring BOM / comments / headers.
      */
     fun parse(rawText: String, defaultPlan: String = ""): ParseResult {
-        // Strip UTF-8 Byte Order Mark if present
+        require(rawText.length <= MAX_IMPORT_CHARS) {
+            "حجم النص يتجاوز الحد المسموح للاستيراد (10 ميجابايت)"
+        }
+        // Strip UTF-8 Byte Order Mark if present.
         val cleanText = if (rawText.startsWith("\uFEFF")) rawText.substring(1) else rawText
-        val lines = cleanText.split(Regex("\\r?\\n"))
 
         val validCards = mutableListOf<ParsedCard>()
         val invalidLines = mutableListOf<InvalidLine>()
         val seenNames = mutableSetOf<String>()
         var duplicateCountInFile = 0
+        var totalLinesCount = 0
 
-        for ((index, rawLine) in lines.withIndex()) {
-            val lineNumber = index + 1
+        // Iterate lazily: splitting a newline-dense 10 MiB input into a List can allocate millions of objects.
+        for (rawLine in cleanText.splitToSequence(Regex("\\r?\\n"))) {
+            totalLinesCount++
+            require(totalLinesCount <= MAX_IMPORT_LINES) {
+                "عدد أسطر الاستيراد يتجاوز الحد المسموح ($MAX_IMPORT_LINES)"
+            }
+            val lineNumber = totalLinesCount
+            require(rawLine.length <= MAX_IMPORT_LINE_CHARS) {
+                "طول أحد أسطر الاستيراد يتجاوز الحد المسموح"
+            }
             val trimmed = rawLine.trim()
 
             // Skip empty lines and comment lines
@@ -54,7 +65,7 @@ object CardTextParser {
             val parts = trimmed.split(delimiter).map { it.trim() }
 
             // Check if this is a header line (e.g. "username,password,plan")
-            if (index == 0 && isHeaderLine(parts)) {
+            if (lineNumber == 1 && isHeaderLine(parts)) {
                 continue
             }
 
@@ -105,9 +116,13 @@ object CardTextParser {
             validCards = validCards,
             duplicateCountInFile = duplicateCountInFile,
             invalidLines = invalidLines,
-            totalLinesCount = lines.size
+            totalLinesCount = totalLinesCount
         )
     }
+
+    private const val MAX_IMPORT_CHARS = 10 * 1024 * 1024
+    private const val MAX_IMPORT_LINES = 100_000
+    private const val MAX_IMPORT_LINE_CHARS = 64 * 1024
 
     private val USER_HEADERS = setOf("username", "user", "name", "مستخدم", "اسم المستخدم")
     private val PASS_HEADERS = setOf("password", "pass", "pwd", "كلمة المرور", "باسورد", "رمز")

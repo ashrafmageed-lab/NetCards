@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -196,6 +197,81 @@ class CardsDaoRobolectricTest {
         assertTrue(failed)
         assertTrue(dao.getAllCategoriesList().isEmpty())
         assertTrue(dao.getAllCardsList().isEmpty())
+    }
+
+    @Test
+    fun searchIssuedCards_appliesSearchAndCategoryFilterInDatabase() = runBlocking {
+        val firstCategory = dao.insertCategory(CategoryEntity(name = "First"))
+        val secondCategory = dao.insertCategory(CategoryEntity(name = "Second"))
+
+        dao.insertCard(
+            CardEntity(
+                categoryId = firstCategory,
+                name = "alpha-user",
+                password = "secret-a",
+                plan = "5GB",
+                status = CardStatus.ISSUED.name,
+                issuedAt = 300L
+            )
+        )
+        dao.insertCard(
+            CardEntity(
+                categoryId = firstCategory,
+                name = "alpha-user-2",
+                password = "secret-a2",
+                plan = "5GB",
+                status = CardStatus.ISSUED.name,
+                issuedAt = 250L
+            )
+        )
+        dao.insertCard(
+            CardEntity(
+                categoryId = secondCategory,
+                name = "alpha-other",
+                password = "secret-b",
+                plan = "5GB",
+                status = CardStatus.ISSUED.name,
+                issuedAt = 200L
+            )
+        )
+        dao.insertCard(
+            CardEntity(
+                categoryId = firstCategory,
+                name = "available-alpha",
+                password = "secret-c",
+                plan = "5GB"
+            )
+        )
+
+        val firstCategoryResults = dao.searchIssuedCards("alpha", firstCategory, 1).first()
+        assertEquals(listOf("alpha-user"), firstCategoryResults.map { it.name })
+        assertEquals(2, dao.countSearchIssuedCards("alpha", firstCategory).first())
+
+        val firstCategoryNextPage = dao.searchIssuedCards("alpha", firstCategory, 2).first()
+        assertEquals(listOf("alpha-user", "alpha-user-2"), firstCategoryNextPage.map { it.name })
+
+        val secondCategoryResults = dao.searchIssuedCards("", secondCategory, 100).first()
+        assertEquals(listOf("alpha-other"), secondCategoryResults.map { it.name })
+    }
+
+    @Test
+    fun categoryAndTrashQueriesRespectLimitsWithoutTruncatingTheirCounts() = runBlocking {
+        val categoryId = dao.insertCategory(CategoryEntity(name = "Paged"))
+
+        dao.insertCard(CardEntity(categoryId = categoryId, name = "available-1", password = "p1"))
+        dao.insertCard(CardEntity(categoryId = categoryId, name = "available-2", password = "p2"))
+        dao.insertCard(CardEntity(categoryId = categoryId, name = "trash-1", password = "p3", status = CardStatus.TRASH.name))
+        dao.insertCard(CardEntity(categoryId = categoryId, name = "trash-2", password = "p4", status = CardStatus.TRASH.name))
+
+        val firstCategoryPage = dao.getCardsByCategory(categoryId, 1).first()
+        assertEquals(listOf("available-1"), firstCategoryPage.map { it.name })
+
+        val expandedCategoryPage = dao.getCardsByCategory(categoryId, 2).first()
+        assertEquals(listOf("available-1", "available-2"), expandedCategoryPage.map { it.name })
+
+        val firstTrashPage = dao.getTrashCards(1).first()
+        assertEquals(listOf("trash-2"), firstTrashPage.map { it.name })
+        assertEquals(2, dao.countTrashCards().first())
     }
 
 }

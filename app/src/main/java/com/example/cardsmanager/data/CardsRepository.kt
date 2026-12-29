@@ -3,7 +3,7 @@ package com.example.cardsmanager.data
 import com.example.cardsmanager.domain.CardTextParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 data class BatchImportSummary(
@@ -21,33 +21,26 @@ class CardsRepository(private val dao: CardsDao) {
     val totalAvailableCount: Flow<Int> = dao.countTotalAvailable()
     val totalIssuedCount: Flow<Int> = dao.countTotalIssued()
 
-    fun getCardsByCategory(categoryId: Long): Flow<List<CardEntity>> {
-        return dao.getCardsByCategory(categoryId)
-    }
+    fun getCardsByCategory(categoryId: Long, limit: Int): Flow<List<CardEntity>> =
+        dao.getCardsByCategory(categoryId, limit)
 
-    fun searchIssuedCards(query: String): Flow<List<CardEntity>> {
-        return if (query.isBlank()) {
-            dao.getIssuedCards()
-        } else {
-            dao.searchIssuedCards(query.trim())
-        }
-    }
+    fun searchIssuedCards(query: String, categoryId: Long?, limit: Int): Flow<List<CardEntity>> =
+        dao.searchIssuedCards(query.trim(), categoryId, limit)
 
-    fun getCategoriesWithStats(): Flow<List<CategoryWithStats>> {
-        return combine(allCategories, allCards) { categories, cards ->
-            categories.map { category ->
-                val categoryCards = cards.filter { it.categoryId == category.id }
-                val available = categoryCards.count { it.status == CardStatus.AVAILABLE.name }
-                val issued = categoryCards.count { it.status == CardStatus.ISSUED.name }
+    fun countSearchIssuedCards(query: String, categoryId: Long?): Flow<Int> =
+        dao.countSearchIssuedCards(query.trim(), categoryId)
+
+    fun getCategoriesWithStats(): Flow<List<CategoryWithStats>> =
+        dao.getCategoryStats().map { rows ->
+            rows.map { row ->
                 CategoryWithStats(
-                    category = category,
-                    availableCount = available,
-                    issuedCount = issued,
-                    totalCount = categoryCards.size
+                    category = row.category,
+                    availableCount = row.availableCount,
+                    issuedCount = row.issuedCount,
+                    totalCount = row.totalCount
                 )
             }
         }
-    }
 
     suspend fun insertCategory(category: CategoryEntity): Long {
         return dao.insertCategory(category)
@@ -73,10 +66,8 @@ class CardsRepository(private val dao: CardsDao) {
         }
     }
 
-    suspend fun undoDispense(cardId: Long) {
-        withContext(Dispatchers.IO) {
-            dao.undoDispense(cardId)
-        }
+    suspend fun undoDispense(cardId: Long): Int = withContext(Dispatchers.IO) {
+        dao.undoDispense(cardId)
     }
 
     suspend fun addSingleCard(categoryId: Long, name: String, password: String, plan: String): Boolean {
@@ -100,34 +91,30 @@ class CardsRepository(private val dao: CardsDao) {
     suspend fun importCardsBatch(
         categoryId: Long,
         parsedCards: List<CardTextParser.ParsedCard>,
-        replaceExisting: Boolean
+        replaceExisting: Boolean,
+        invalidRowCount: Int = 0
     ): BatchImportSummary = withContext(Dispatchers.IO) {
-        if (replaceExisting) {
-            dao.deleteAvailableCards(categoryId)
+        if (replaceExisting && (invalidRowCount > 0 || parsedCards.isEmpty())) {
+            return@withContext BatchImportSummary(
+                importedCount = 0,
+                duplicateSkippedCount = 0,
+                totalProcessed = parsedCards.size
+            )
         }
 
-        var imported = 0
-        var duplicates = 0
-
-        for (parsed in parsedCards) {
-            val card = CardEntity(
+        val cards = parsedCards.map { parsed ->
+            CardEntity(
                 categoryId = categoryId,
                 name = parsed.name.trim(),
                 password = parsed.password.trim(),
                 plan = parsed.plan.trim()
             )
-            val insertId = dao.insertCardIgnore(card)
-            if (insertId != -1L) {
-                imported++
-            } else {
-                duplicates++
-            }
         }
-
+        val imported = dao.importCardsBatchAtomically(categoryId, cards, replaceExisting)
         BatchImportSummary(
             importedCount = imported,
-            duplicateSkippedCount = duplicates,
-            totalProcessed = parsedCards.size
+            duplicateSkippedCount = cards.size - imported,
+            totalProcessed = cards.size
         )
     }
 
@@ -152,12 +139,11 @@ class CardsRepository(private val dao: CardsDao) {
     }
 
     suspend fun clearAllData() = withContext(Dispatchers.IO) {
-        dao.clearAllCards()
-        dao.clearAllCategories()
+        dao.clearAllDataAtomically()
     }
 
     // --- Trash / Soft Delete ---
-    val trashCards: Flow<List<CardEntity>> = dao.getTrashCards()
+    fun getTrashCards(limit: Int): Flow<List<CardEntity>> = dao.getTrashCards(limit)
     val trashCount: Flow<Int> = dao.countTrashCards()
 
     suspend fun softDeleteCard(cardId: Long): Int = withContext(Dispatchers.IO) {

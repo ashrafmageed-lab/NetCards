@@ -10,7 +10,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @HiltViewModel
@@ -45,13 +47,19 @@ class SettingsViewModel @Inject constructor(
         settingsRepository.updateThemeMode(mode)
     }
 
-    fun setPin(pin: String) {
-        settingsRepository.setPin(pin)
+    suspend fun setPin(pin: String) {
+        withContext(Dispatchers.Default) {
+            settingsRepository.setPin(pin)
+        }
         _statusMessage.value = "تم تعيين رمز PIN بنجاح"
     }
 
-    fun verifyPin(input: String): Boolean {
-        return settingsRepository.verifyPin(input)
+    suspend fun verifyPin(input: String): Boolean = withContext(Dispatchers.Default) {
+        settingsRepository.verifyPin(input)
+    }
+
+    suspend fun getPinLockoutRemainingSeconds(): Long = withContext(Dispatchers.Default) {
+        settingsRepository.getPinLockoutRemainingSeconds()
     }
 
     fun hasPin(): Boolean {
@@ -70,8 +78,8 @@ class SettingsViewModel @Inject constructor(
         _statusMessage.value = null
     }
 
-    suspend fun exportBackupJson(passphrase: String): String {
-        return BackupManager.createBackupJson(dao, passphrase)
+    suspend fun exportBackupJson(passphrase: String): String = withContext(Dispatchers.Default) {
+        BackupManager.createBackupJson(dao, passphrase)
     }
 
     fun restoreBackupJson(
@@ -80,7 +88,9 @@ class SettingsViewModel @Inject constructor(
         allowLegacyPlaintext: Boolean = false
     ) {
         viewModelScope.launch {
-            val result = BackupManager.restoreBackupJson(dao, jsonString, passphrase, allowLegacyPlaintext)
+            val result = withContext(Dispatchers.Default) {
+                BackupManager.restoreBackupJson(dao, jsonString, passphrase, allowLegacyPlaintext)
+            }
             if (result.isSuccess) {
                 _statusMessage.value = result.getOrNull() ?: "تمت استعادة البيانات بنجاح"
             } else {
@@ -91,8 +101,12 @@ class SettingsViewModel @Inject constructor(
 
     fun clearAllData() {
         viewModelScope.launch {
-            repository.clearAllData()
-            _statusMessage.value = "تمت إعادة ضبط ومسح جميع البيانات بنجاح"
+            try {
+                repository.clearAllData()
+                _statusMessage.value = "تمت إعادة ضبط ومسح جميع البيانات بنجاح"
+            } catch (_: Exception) {
+                _statusMessage.value = "تعذر إكمال إعادة الضبط. لم يتم تأكيد نجاح العملية."
+            }
         }
     }
 }

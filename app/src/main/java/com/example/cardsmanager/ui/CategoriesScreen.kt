@@ -1,5 +1,8 @@
 package com.example.cardsmanager.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -58,6 +61,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.example.cardsmanager.data.CardEntity
 import com.example.cardsmanager.data.CategoryEntity
 import com.example.cardsmanager.data.CategoryWithStats
@@ -65,6 +69,12 @@ import com.example.cardsmanager.share.WhatsAppShareHelper
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.SuccessGreen
 import kotlinx.coroutines.launch
+
+private data class PendingCardExport(
+    val categoryId: Long,
+    val availableOnly: Boolean,
+    val title: String
+)
 
 @Composable
 fun CategoriesScreen(
@@ -92,6 +102,23 @@ fun CategoriesScreen(
     var showAddCardDialog by remember { mutableStateOf(false) }
     var showBatchRechargeDialog by remember { mutableStateOf(false) }
     var deletingCard by remember { mutableStateOf<CardEntity?>(null) }
+    var pendingExport by remember { mutableStateOf<PendingCardExport?>(null) }
+    var exportAwaitingPin by remember { mutableStateOf<PendingCardExport?>(null) }
+    var showExportPinDialog by remember { mutableStateOf(false) }
+    var showPinSetupRequiredDialog by remember { mutableStateOf(false) }
+    var pendingFileImportCategoryId by remember { mutableStateOf<Long?>(null) }
+    var pendingFileImportReplace by remember { mutableStateOf(false) }
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        val categoryId = pendingFileImportCategoryId
+        if (uri != null && categoryId != null) {
+            viewModel.importBatchFromFile(context, categoryId, uri, pendingFileImportReplace)
+            showBatchRechargeDialog = false
+        }
+        pendingFileImportCategoryId = null
+    }
 
     BackHandler(enabled = showTrashScreen || selectedCatId != null) {
         if (showTrashScreen) {
@@ -104,11 +131,13 @@ fun CategoriesScreen(
     if (showTrashScreen) {
         TrashScreen(
             trashCards = trashCards,
+            totalCount = trashCount,
             categories = categoriesWithStats.map { it.category },
             onRestoreCard = { viewModel.restoreTrashCard(it) },
             onRestoreAll = { viewModel.restoreAllFromTrash() },
             onDeletePermanently = { viewModel.deleteCard(it) },
             onEmptyTrash = { viewModel.emptyTrash() },
+            onLoadMore = { viewModel.loadMoreTrashCards() },
             onBack = { showTrashScreen = false }
         )
         return
@@ -141,14 +170,16 @@ fun CategoriesScreen(
                 CategoryDetailView(
                     categoryWithStats = selectedCategoryWithStats,
                     cards = selectedCards,
+                    onLoadMore = { viewModel.loadMoreSelectedCategoryCards() },
                     onBack = { viewModel.selectCategory(null) },
                     onAddCard = { showAddCardDialog = true },
                     onRecharge = { showBatchRechargeDialog = true },
                     onExport = {
-                        scope.launch {
-                            val text = viewModel.getCardsExportText(selectedCategoryWithStats.category.id, availableOnly = false)
-                            WhatsAppShareHelper.shareViaChooser(context, text, "تصدير كروت الفئة")
-                        }
+                        pendingExport = PendingCardExport(
+                            categoryId = selectedCategoryWithStats.category.id,
+                            availableOnly = false,
+                            title = "تصدير كروت الفئة"
+                        )
                     },
                     onPurge = { purgingCategory = selectedCategoryWithStats },
                     onDeleteCard = { deletingCard = it }
@@ -220,7 +251,7 @@ fun CategoriesScreen(
                             )
                         }
                     } else {
-                        items(categoriesWithStats) { item ->
+                        items(categoriesWithStats, key = { it.category.id }) { item ->
                             CategoryManageItemCard(
                                 categoryWithStats = item,
                                 onClick = { viewModel.selectCategory(item.category.id) },
@@ -285,10 +316,11 @@ fun CategoriesScreen(
             availableCount = purgingCategory!!.availableCount,
             totalCount = purgingCategory!!.totalCount,
             onExportFirst = {
-                scope.launch {
-                    val exportText = viewModel.getCardsExportText(purgingCategory!!.category.id, availableOnly = true)
-                    WhatsAppShareHelper.shareViaChooser(context, exportText, "تصدير كروت قبل التفريغ")
-                }
+                pendingExport = PendingCardExport(
+                    categoryId = purgingCategory!!.category.id,
+                    availableOnly = true,
+                    title = "تصدير كروت قبل التفريغ"
+                )
             },
             onConfirmPurge = { includeIssued ->
                 viewModel.purgeCategory(purgingCategory!!.category.id, includeIssued)
@@ -319,8 +351,95 @@ fun CategoriesScreen(
                 viewModel.importBatch(catId, text, replace)
                 showBatchRechargeDialog = false
             },
-            onPickFileClick = { _, _ -> },
+            onPickFileClick = { categoryId, replace ->
+                pendingFileImportCategoryId = categoryId
+                pendingFileImportReplace = replace
+                filePickerLauncher.launch(arrayOf("text/plain", "text/csv", "application/octet-stream"))
+            },
             onDismiss = { showBatchRechargeDialog = false }
+        )
+    }
+
+    // Credential export requires a deliberate confirmation before opening the system share sheet.
+    if (pendingExport != null) {
+        AlertDialog(
+            onDismissRequest = { pendingExport = null },
+            title = { Text("تأكيد تصدير بيانات الدخول") },
+            text = {
+                Text(
+                    "قد يحتوي التصدير على أسماء المستخدمين وكلمات المرور، وقد يشمل كروتًا مُخرَجة بحسب العملية. لا تشارك هذه البيانات مع العملاء أو جهات غير موثوقة؛ تسليم العملاء يتم عبر WhatsApp الرسمي."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val export = pendingExport
+                        pendingExport = null
+                        if (export != null) {
+                            exportAwaitingPin = export
+                            if (viewModel.hasAdminPin()) {
+                                showExportPinDialog = true
+                            } else {
+                                exportAwaitingPin = null
+                                showPinSetupRequiredDialog = true
+                            }
+                        }
+                    }
+                ) { Text("متابعة إلى المشاركة") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingExport = null }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    // Every credential export requires the locally configured administrator PIN.
+    if (showExportPinDialog) {
+        Dialog(onDismissRequest = { showExportPinDialog = false }) {
+            Card(
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                PinLockScreen(
+                    mode = PinMode.UNLOCK,
+                    title = "تأكيد المسؤول قبل تصدير الكروت",
+                    verifyPinAgainst = viewModel::verifyAdminPin,
+                    getPinLockoutRemainingSeconds = viewModel::getAdminPinLockoutRemainingSeconds,
+                    onPinSuccess = {
+                        showExportPinDialog = false
+                        val export = exportAwaitingPin
+                        exportAwaitingPin = null
+                        if (export != null) {
+                            scope.launch {
+                                val exportText = viewModel.getCardsExportText(
+                                    export.categoryId,
+                                    availableOnly = export.availableOnly
+                                )
+                                WhatsAppShareHelper.shareViaChooser(context, exportText, export.title)
+                            }
+                        }
+                    },
+                    onCancel = {
+                        showExportPinDialog = false
+                        exportAwaitingPin = null
+                    }
+                )
+            }
+        }
+    }
+
+    if (showPinSetupRequiredDialog) {
+        AlertDialog(
+            onDismissRequest = { showPinSetupRequiredDialog = false },
+            title = { Text("يلزم تعيين PIN المسؤول") },
+            text = {
+                Text("لم يتم تعيين رمز PIN بعد. افتح الإعدادات، وفعّل قفل الأمان لتعيين رمز المسؤول، ثم أعد عملية التصدير.")
+            },
+            confirmButton = {
+                TextButton(onClick = { showPinSetupRequiredDialog = false }) {
+                    Text("حسنًا")
+                }
+            }
         )
     }
 
@@ -435,6 +554,7 @@ fun CategoryManageItemCard(
 fun CategoryDetailView(
     categoryWithStats: CategoryWithStats,
     cards: List<CardEntity>,
+    onLoadMore: () -> Unit,
     onBack: () -> Unit,
     onAddCard: () -> Unit,
     onRecharge: () -> Unit,
@@ -476,6 +596,14 @@ fun CategoryDetailView(
             }
         }
 
+        item {
+            Text(
+                text = "تصدير الكروت هنا لإدارة المخزون فقط؛ تسليم العملاء يتم عبر WhatsApp الرسمي.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
         // Actions Bar: Add Card, Recharge Stock, Export, Purge
         item {
             Row(
@@ -510,7 +638,7 @@ fun CategoryDetailView(
             }
         }
 
-        if (cards.isEmpty()) {
+        if (cards.isEmpty() && categoryWithStats.totalCount == 0) {
             item {
                 EmptyStateView(
                     icon = Icons.Default.Add,
@@ -524,11 +652,32 @@ fun CategoryDetailView(
                 )
             }
         } else {
-            items(cards) { card ->
+            if (cards.isEmpty()) {
+                item { Text("جارٍ تحميل الكروت...", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            items(cards, key = { it.id }) { card ->
                 CardDetailRow(
                     card = card,
                     onDelete = { onDeleteCard(card) }
                 )
+            }
+            if (cards.isNotEmpty() && cards.size < categoryWithStats.totalCount) {
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            "تم عرض ${cards.size} من ${categoryWithStats.totalCount} كارت",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(onClick = onLoadMore) {
+                            Text("تحميل 100 كارت إضافي")
+                        }
+                    }
+                }
             }
         }
 
