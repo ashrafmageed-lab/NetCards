@@ -92,6 +92,11 @@ fun SettingsScreen(
     var restorePassphrase by remember { mutableStateOf("") }
     var showLegacyRestoreWarning by remember { mutableStateOf(false) }
 
+    fun clearRestoreInputs() {
+        restoreJsonText = ""
+        restorePassphrase = ""
+    }
+
     LaunchedEffect(statusMsg) {
         statusMsg?.let {
             snackbarHostState.showSnackbar(it)
@@ -547,7 +552,7 @@ fun SettingsScreen(
 
     if (showLegacyRestoreWarning) {
         AlertDialog(
-            onDismissRequest = { showLegacyRestoreWarning = false; showRestoreDialog = true },
+            onDismissRequest = { showLegacyRestoreWarning = false; showRestoreDialog = false; clearRestoreInputs() },
             title = { Text("تحذير أمني: نسخة قديمة غير مشفرة") },
             text = {
                 Text("هذه النسخة تحتوي بيانات الكروت كنص واضح. لا تستعدها إلا إذا كنت تثق بمصدرها وتفهم أن ملفها غير مشفر. بعد الاستعادة، صدّر نسخة جديدة مشفرة.")
@@ -562,7 +567,7 @@ fun SettingsScreen(
                 }) { Text("أوافق واستعد النسخة القديمة") }
             },
             dismissButton = {
-                TextButton(onClick = { showLegacyRestoreWarning = false; showRestoreDialog = true }) { Text(Strings.BTN_CANCEL) }
+                TextButton(onClick = { showLegacyRestoreWarning = false; showRestoreDialog = false; clearRestoreInputs() }) { Text(Strings.BTN_CANCEL) }
             }
         )
     }
@@ -570,7 +575,7 @@ fun SettingsScreen(
     // Restore Backup JSON Dialog
     if (showRestoreDialog) {
         AlertDialog(
-            onDismissRequest = { showRestoreDialog = false; restorePassphrase = ""; restoreJsonText = "" },
+            onDismissRequest = { showRestoreDialog = false; clearRestoreInputs() },
             title = {
                 Text(
                     text = "استعادة نسخة احتياطية (JSON)",
@@ -622,7 +627,7 @@ fun SettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showRestoreDialog = false }) {
+                TextButton(onClick = { showRestoreDialog = false; clearRestoreInputs() }) {
                     Text(Strings.BTN_CANCEL)
                 }
             }
