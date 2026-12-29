@@ -65,10 +65,15 @@ object BackupManager {
         val cardArray = root.getJSONArray("cards")
 
         val categories = mutableListOf<BackupCategoryImport>()
+        val categoryIds = HashSet<Long>()
         for (i in 0 until categoryArray.length()) {
             val item = categoryArray.getJSONObject(i)
+            val oldId = item.getLong("id")
+            require(categoryIds.add(oldId)) {
+                "النسخة تحتوي معرّف فئة مكررًا: $oldId"
+            }
             categories += BackupCategoryImport(
-                oldId = item.getLong("id"),
+                oldId = oldId,
                 category = CategoryEntity(
                     name = item.getString("name"),
                     colorArgb = item.optInt("colorArgb", 0xFF2563EB.toInt()),
@@ -94,7 +99,15 @@ object BackupManager {
                     name = name,
                     password = password,
                     plan = item.optString("plan", ""),
-                    status = item.optString("status", CardStatus.AVAILABLE.name),
+                    status = item.optString("status", CardStatus.AVAILABLE.name).also { status ->
+                        require(
+                            status == CardStatus.AVAILABLE.name ||
+                                status == CardStatus.ISSUED.name ||
+                                status == CardStatus.TRASH.name
+                        ) {
+                            "حالة كارت غير معروفة في الصف ${i + 1}: $status"
+                        }
+                    },
                     issuedAt = if (item.isNull("issuedAt")) null else item.optLong("issuedAt"),
                     createdAt = item.optLong("createdAt", System.currentTimeMillis())
                 )
