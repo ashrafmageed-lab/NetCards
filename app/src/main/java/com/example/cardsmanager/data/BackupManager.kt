@@ -83,21 +83,22 @@ object BackupManager {
             val item = cardArray.getJSONObject(i)
             val name = item.optString("name", "")
             val password = item.optString("password", "")
-            if (name.isNotEmpty() && password.isNotEmpty()) {
-                val oldCategoryId = item.getLong("categoryId")
-                cards += BackupCardImport(
-                    oldCategoryId = oldCategoryId,
-                    card = CardEntity(
-                        categoryId = oldCategoryId,
-                        name = name,
-                        password = password,
-                        plan = item.optString("plan", ""),
-                        status = item.optString("status", CardStatus.AVAILABLE.name),
-                        issuedAt = if (item.isNull("issuedAt")) null else item.optLong("issuedAt"),
-                        createdAt = item.optLong("createdAt", System.currentTimeMillis())
-                    )
-                )
+            require(name.isNotBlank() && password.isNotBlank()) {
+                "بيانات الكارت في الصف ${i + 1} ناقصة: اسم المستخدم وكلمة المرور مطلوبان"
             }
+            val oldCategoryId = item.getLong("categoryId")
+            cards += BackupCardImport(
+                oldCategoryId = oldCategoryId,
+                card = CardEntity(
+                    categoryId = oldCategoryId,
+                    name = name,
+                    password = password,
+                    plan = item.optString("plan", ""),
+                    status = item.optString("status", CardStatus.AVAILABLE.name),
+                    issuedAt = if (item.isNull("issuedAt")) null else item.optLong("issuedAt"),
+                    createdAt = item.optLong("createdAt", System.currentTimeMillis())
+                )
+            )
         }
 
         val importedCards = dao.restoreBackupData(categories, cards)
